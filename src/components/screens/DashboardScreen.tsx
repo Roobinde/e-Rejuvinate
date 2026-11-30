@@ -9,6 +9,7 @@ import {
   Clock,
   Droplets,
   HeartPulse,
+  MessageCircle,
   Moon,
   PhoneCall,
   Pill,
@@ -16,6 +17,8 @@ import {
   ShieldAlert,
   Sparkles,
   Stethoscope,
+  User,
+  Users,
   Utensils,
 } from 'lucide-react';
 import type {
@@ -173,6 +176,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Tracked family members">
           {people.map((p) => {
             const active = p.individual_id === activePersonId;
+            const MemberIcon = p.relation_label === 'Me' ? User : Users;
             return (
               <button
                 key={p.individual_id}
@@ -186,6 +190,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     : 'bg-white dark:bg-[#112240] text-[#0F2940] dark:text-[#E6F1F8] border-[#D8E7F0] dark:border-[#1F375C] hover:border-[#00bbf9]'
                 }`}
               >
+                <MemberIcon className="w-4 h-4 shrink-0" />
                 <span>{p.relation_label}</span>
                 <span className="text-xs opacity-80 font-normal hidden sm:inline">({p.full_name.split(' ')[0]})</span>
               </button>
@@ -209,6 +214,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           >
             <Sparkles className="w-4 h-4" />
             <span>Ask AI Coach</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('whatsapp')}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#EAFBF1] dark:bg-[#0F2D27] border border-[#A7EBC3] dark:border-[#1F5C4D] hover:border-[#25D366] text-[#11643A] dark:text-[#80ed99] font-semibold text-sm flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>WhatsApp Chat</span>
           </button>
         </div>
       </div>
@@ -275,60 +288,60 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
       {/* Hero Row: Readiness Wearable Rings + Risk Status Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-5 rounded-2xl bg-white dark:bg-[#112240] border border-[#E2EEF4] dark:border-[#1F375C] p-6 shadow-sm flex flex-col sm:flex-row items-center gap-6">
+        <div className="lg:col-span-5 min-w-0 overflow-hidden rounded-2xl bg-white dark:bg-[#112240] border border-[#E2EEF4] dark:border-[#1F375C] p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-5">
           <ConcentricWearableRings
             readiness={readinessScore}
             hydrationPct={waterPct}
             sleepPct={sleepPct}
             riskLevel={person.current_risk}
           />
-          <div className="flex-1 w-full space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#48657E] dark:text-[#95B3CC]">
+          <div className="flex-1 w-full min-w-0 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#48657E] dark:text-[#95B3CC] truncate">
                   Rejuvenation Readiness
                 </p>
-                <h2 className="font-display text-xl font-bold text-[#0F2940] dark:text-[#E6F1F8]">
+                <h2 className="font-display text-lg sm:text-xl font-bold text-[#0F2940] dark:text-[#E6F1F8] truncate">
                   {person.full_name}
                 </h2>
               </div>
-              <RiskBadge level={person.current_risk} />
+              <RiskBadge level={person.current_risk} size="sm" />
             </div>
 
             <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-[#48657E] dark:text-[#95B3CC]">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#00bbf9]" /> Readiness Score
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-[#48657E] dark:text-[#95B3CC] min-w-0 truncate">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#00bbf9] shrink-0" /> Readiness Score
                 </span>
-                <span className="font-mono-tabular font-semibold text-[#0F2940] dark:text-[#E6F1F8]">
+                <span className="font-mono-tabular font-semibold text-[#0F2940] dark:text-[#E6F1F8] shrink-0">
                   {readinessScore}%
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-[#48657E] dark:text-[#95B3CC]">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#00f5d4]" /> Daily Hydration
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-[#48657E] dark:text-[#95B3CC] min-w-0 truncate">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#00f5d4] shrink-0" /> Daily Hydration
                 </span>
-                <span className="font-mono-tabular font-semibold text-[#0F2940] dark:text-[#E6F1F8]">
+                <span className="font-mono-tabular font-semibold text-[#0F2940] dark:text-[#E6F1F8] shrink-0">
                   {todayDiet ? `${todayDiet.water_ml} ml` : '1,450 ml'}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-[#48657E] dark:text-[#95B3CC]">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#80ed99]" /> Sleep Target
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-[#48657E] dark:text-[#95B3CC] min-w-0 truncate">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#80ed99] shrink-0" /> Sleep Target
                 </span>
-                <span className="font-mono-tabular font-semibold text-[#0F2940] dark:text-[#E6F1F8]">
+                <span className="font-mono-tabular font-semibold text-[#0F2940] dark:text-[#E6F1F8] shrink-0">
                   {sl ? `${sl.value_numeric} h` : '7.1 h'}
                 </span>
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[#E2EEF4] dark:border-[#1F375C] flex items-center justify-between text-xs text-[#48657E] dark:text-[#95B3CC]">
-              <span className="flex items-center gap-1.5">
-                <Bluetooth className="w-3.5 h-3.5 text-[#0077b6] dark:text-[#00f5d4]" />
-                {personDevice ? personDevice.model : 'e-Rejuvenate Band'}
+            <div className="pt-2 border-t border-[#E2EEF4] dark:border-[#1F375C] flex items-center justify-between gap-2 text-xs text-[#48657E] dark:text-[#95B3CC]">
+              <span className="flex items-center gap-1.5 min-w-0 truncate">
+                <Bluetooth className="w-3.5 h-3.5 text-[#0077b6] dark:text-[#00f5d4] shrink-0" />
+                <span className="truncate">{personDevice ? personDevice.model : 'e-Rejuvenate Band'}</span>
               </span>
               {personDevice && (
-                <span className="flex items-center gap-1 font-mono-tabular">
+                <span className="flex items-center gap-1 font-mono-tabular shrink-0">
                   <Battery className="w-3.5 h-3.5 text-[#11643A] dark:text-[#80ed99]" />
                   {personDevice.battery_percent}%
                 </span>
@@ -338,7 +351,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         </div>
 
         {/* Profile & Active Risk Breakdown Card */}
-        <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#112240] border border-[#E2EEF4] dark:border-[#1F375C] p-6 shadow-sm flex flex-col justify-between gap-4">
+        <div className="lg:col-span-7 min-w-0 overflow-hidden rounded-2xl bg-white dark:bg-[#112240] border border-[#E2EEF4] dark:border-[#1F375C] p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-[#48657E] dark:text-[#95B3CC]">
@@ -397,30 +410,38 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
             <button
               type="button"
               onClick={() => onNavigate('care')}
-              className="min-h-[44px] px-3 py-2 rounded-xl bg-[#F4F9FB] dark:bg-[#172C4E] hover:bg-[#E7F3F8] dark:hover:bg-[#1E3760] text-xs font-semibold text-[#0F2940] dark:text-[#E6F1F8] flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-[#F4F9FB] dark:bg-[#172C4E] hover:bg-[#E7F3F8] dark:hover:bg-[#1E3760] text-xs font-semibold text-[#0F2940] dark:text-[#E6F1F8] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
             >
-              <Stethoscope className="w-4 h-4 text-[#0077b6] dark:text-[#00f5d4]" />
-              <span>Book Doctor</span>
+              <Stethoscope className="w-4 h-4 text-[#0077b6] dark:text-[#00f5d4] shrink-0" />
+              <span className="truncate">Book Doctor</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('whatsapp')}
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-[#EAFBF1] dark:bg-[#0F2D27] hover:bg-[#DCF7E8] dark:hover:bg-[#153D34] text-xs font-semibold text-[#11643A] dark:text-[#80ed99] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              <span className="truncate">WhatsApp</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('log')}
-              className="min-h-[44px] px-3 py-2 rounded-xl bg-[#F4F9FB] dark:bg-[#172C4E] hover:bg-[#E7F3F8] dark:hover:bg-[#1E3760] text-xs font-semibold text-[#0F2940] dark:text-[#E6F1F8] flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-[#F4F9FB] dark:bg-[#172C4E] hover:bg-[#E7F3F8] dark:hover:bg-[#1E3760] text-xs font-semibold text-[#0F2940] dark:text-[#E6F1F8] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
             >
-              <Utensils className="w-4 h-4 text-[#0077b6] dark:text-[#00f5d4]" />
-              <span>Diet &amp; Skills</span>
+              <Utensils className="w-4 h-4 text-[#0077b6] dark:text-[#00f5d4] shrink-0" />
+              <span className="truncate">Diet &amp; Skills</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('analytics')}
-              className="col-span-2 sm:col-span-1 min-h-[44px] px-3 py-2 rounded-xl bg-[#F4F9FB] dark:bg-[#172C4E] hover:bg-[#E7F3F8] dark:hover:bg-[#1E3760] text-xs font-semibold text-[#0F2940] dark:text-[#E6F1F8] flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-[#F4F9FB] dark:bg-[#172C4E] hover:bg-[#E7F3F8] dark:hover:bg-[#1E3760] text-xs font-semibold text-[#0F2940] dark:text-[#E6F1F8] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
             >
-              <AlertTriangle className="w-4 h-4 text-[#ff8800]" />
-              <span>Alert Rules</span>
+              <AlertTriangle className="w-4 h-4 text-[#ff8800] shrink-0" />
+              <span className="truncate">Alert Rules</span>
             </button>
           </div>
         </div>
@@ -488,24 +509,26 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           return (
             <div
               key={card.title}
-              className="rounded-2xl bg-white dark:bg-[#112240] border border-[#E2EEF4] dark:border-[#1F375C] p-5 shadow-sm flex flex-col justify-between gap-3"
+              className="min-w-0 overflow-hidden rounded-2xl bg-white dark:bg-[#112240] border border-[#E2EEF4] dark:border-[#1F375C] p-5 shadow-sm flex flex-col justify-between gap-3"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-xs font-semibold text-[#48657E] dark:text-[#95B3CC]">{card.title}</p>
-                  <div className="mt-1 flex items-baseline gap-1.5">
-                    <span className="font-mono-tabular text-2xl font-bold text-[#0F2940] dark:text-[#E6F1F8]">
+              <div className="flex items-start justify-between gap-2 min-w-0">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-[#48657E] dark:text-[#95B3CC] truncate">{card.title}</p>
+                  <div className="mt-1 flex items-baseline gap-1.5 min-w-0">
+                    <span className="font-mono-tabular text-xl sm:text-2xl font-bold text-[#0F2940] dark:text-[#E6F1F8] truncate">
                       {card.value}
                     </span>
-                    <span className="text-xs font-medium text-[#48657E] dark:text-[#95B3CC]">{card.unit}</span>
+                    <span className="text-xs font-medium text-[#48657E] dark:text-[#95B3CC] shrink-0">{card.unit}</span>
                   </div>
                 </div>
-                <div className="w-9 h-9 rounded-xl bg-[#EAF5FA] dark:bg-[#162C4E] flex items-center justify-center text-[#0077b6] dark:text-[#00f5d4]">
+                <div className="w-9 h-9 rounded-xl bg-[#EAF5FA] dark:bg-[#162C4E] flex items-center justify-center text-[#0077b6] dark:text-[#00f5d4] shrink-0">
                   <Icon className="w-4 h-4" />
                 </div>
               </div>
-              <Sparkline values={card.series.length > 1 ? card.series : [60, 62, 61, 63]} stroke={card.stroke} />
-              <p className="text-[11px] text-[#5B7890] dark:text-[#86A4BE]">Last synced {card.time}</p>
+              <div className="w-full rounded-xl overflow-hidden bg-[#F4F9FB] dark:bg-[#0D1E38] px-2.5 py-1.5 border border-[#E2EEF4] dark:border-[#1F375C]">
+                <Sparkline values={card.series.length > 1 ? card.series : [60, 62, 61, 63]} stroke={card.stroke} />
+              </div>
+              <p className="text-[11px] text-[#5B7890] dark:text-[#86A4BE] truncate">Last synced {card.time}</p>
             </div>
           );
         })}

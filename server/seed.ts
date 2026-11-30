@@ -21,6 +21,8 @@ import type {
   UserAccount,
   UserHealthSkill,
   WearableDevice,
+  WhatsAppActivity,
+  WhatsAppContact,
 } from '../src/types/erejuvinate.ts';
 
 export interface DatabaseState {
@@ -45,6 +47,8 @@ export interface DatabaseState {
   user_health_skills: UserHealthSkill[];
   guided_programs: GuidedProgram[];
   audit_log: AuditLogEntry[];
+  whatsapp_contacts: WhatsAppContact[];
+  whatsapp_activities: WhatsAppActivity[];
 }
 
 export function hashPassword(password: string): string {
@@ -1056,6 +1060,8 @@ export function createSeedDatabase(): DatabaseState {
     },
   ];
 
+  const whatsappSeed = createDefaultWhatsAppSeed();
+
   return {
     users,
     individuals,
@@ -1078,5 +1084,114 @@ export function createSeedDatabase(): DatabaseState {
     user_health_skills,
     guided_programs,
     audit_log,
+    whatsapp_contacts: whatsappSeed.whatsapp_contacts,
+    whatsapp_activities: whatsappSeed.whatsapp_activities,
   };
+}
+
+export function createDefaultWhatsAppSeed(): {
+  whatsapp_contacts: WhatsAppContact[];
+  whatsapp_activities: WhatsAppActivity[];
+} {
+  const whatsapp_contacts: WhatsAppContact[] = [
+    {
+      wa_contact_id: 'wa-fam-1',
+      individual_id: 'ind-self',
+      category: 'family',
+      name: 'Ananya Dey',
+      role_or_store: 'Daughter · Family Circle',
+      whatsapp_phone: '+6591234567',
+      connected: true,
+      auto_alerts: true,
+      last_active_at: isoDaysAgo(0, 7, 50),
+    },
+    {
+      wa_contact_id: 'wa-fam-2',
+      individual_id: 'ind-mum',
+      category: 'family',
+      name: 'Ranna Dey',
+      role_or_store: 'Primary Caregiver · Family Circle',
+      whatsapp_phone: '+6598765432',
+      connected: true,
+      auto_alerts: true,
+      last_active_at: isoDaysAgo(0, 7, 45),
+    },
+    {
+      wa_contact_id: 'wa-doc-1',
+      individual_id: 'ind-self',
+      category: 'doctor',
+      name: 'Dr. Maya Lin',
+      role_or_store: 'Cardiology · Mount Elizabeth',
+      whatsapp_phone: '+6567372666',
+      doctor_id: 'doc-1',
+      connected: true,
+      auto_alerts: true,
+      last_active_at: isoDaysAgo(0, 8, 5),
+    },
+    {
+      wa_contact_id: 'wa-doc-2',
+      individual_id: 'ind-self',
+      category: 'doctor',
+      name: 'Dr. Arjun Nair',
+      role_or_store: 'Endocrinology · Singapore General',
+      whatsapp_phone: '+6562223322',
+      doctor_id: 'doc-2',
+      connected: true,
+      auto_alerts: false,
+      last_active_at: isoDaysAgo(1, 14, 20),
+    },
+    {
+      wa_contact_id: 'wa-med-1',
+      individual_id: 'ind-self',
+      category: 'medicine_shop',
+      name: 'Guardian Care Pharmacy',
+      role_or_store: 'Orchard Medical Dispensary · Delivery 2h',
+      whatsapp_phone: '+6563338811',
+      connected: true,
+      auto_alerts: false,
+      last_active_at: isoDaysAgo(2, 10, 15),
+    },
+    {
+      wa_contact_id: 'wa-med-2',
+      individual_id: 'ind-mum',
+      category: 'medicine_shop',
+      name: 'Unity Senior Pharmacy',
+      role_or_store: 'Novena Wellness Shop · Same-day Refill',
+      whatsapp_phone: '+6564449922',
+      connected: true,
+      auto_alerts: false,
+      last_active_at: isoDaysAgo(3, 11, 0),
+    },
+  ];
+
+  const whatsapp_activities: WhatsAppActivity[] = [
+    {
+      activity_id: 'wact-1',
+      individual_id: 'ind-self',
+      contact_id: 'wa-fam-1',
+      contact_name: 'Ananya Dey',
+      category: 'family',
+      action_type: 'message',
+      summary: 'Shared morning readiness & blood pressure update',
+      message_body: 'eRejuvinate Check-In for Ranna Dey: BP 148/94 mmHg, Glucose 148 mg/dL. Feeling steady and taking morning walk.',
+      whatsapp_url: 'https://wa.me/6591234567?text=eRejuvinate%20Check-In%20for%20Ranna%20Dey%3A%20BP%20148%2F94%20mmHg.',
+      status: 'sent_to_whatsapp',
+      created_at: isoDaysAgo(0, 7, 52),
+    },
+    {
+      activity_id: 'wact-2',
+      individual_id: 'ind-self',
+      contact_id: 'wa-med-1',
+      contact_name: 'Guardian Care Pharmacy',
+      category: 'medicine_shop',
+      action_type: 'medicine',
+      summary: 'Refill request: Metformin 500mg + Amlodipine 5mg (30 days)',
+      message_body: 'Hello Guardian Care Pharmacy, medicine refill via eRejuvinate for Ranna Dey: Metformin 500mg (30-day) & Amlodipine 5mg (30-day) for home delivery.',
+      whatsapp_url: 'https://wa.me/6563338811?text=Medicine%20refill%20request%20via%20eRejuvinate',
+      status: 'sent_to_whatsapp',
+      created_at: isoDaysAgo(1, 16, 10),
+    },
+  ];
+
+  return { whatsapp_contacts, whatsapp_activities };
 }

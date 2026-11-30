@@ -23,6 +23,8 @@ import type {
   UserHealthSkill,
   UserRole,
   WearableDevice,
+  WhatsAppActivity,
+  WhatsAppContact,
 } from '../types/erejuvinate';
 import { getDriveAccessToken } from './googleAuth';
 
@@ -330,4 +332,55 @@ export const api = {
   readDriveFile: (fileId: string) => request<{ content: string }>(`/api/drive/files/${fileId}`),
   deleteDriveFile: (fileId: string) =>
     request<{ deleted: boolean }>(`/api/drive/files/${fileId}`, { method: 'DELETE' }),
+
+  // WhatsApp Chat (Connect, Msg, Booker, Medicine)
+  getWhatsAppHub: (individualId: string) =>
+    request<{
+      contacts: WhatsAppContact[];
+      activities: WhatsAppActivity[];
+      doctors: DoctorListing[];
+      medicines: MedicineItem[];
+    }>(`/api/v1/app/whatsapp?individual_id=${encodeURIComponent(individualId)}`),
+
+  createWhatsAppContact: (payload: {
+    individual_id: string;
+    category: WhatsAppContact['category'];
+    name: string;
+    role_or_store: string;
+    whatsapp_phone: string;
+    doctor_id?: string;
+    auto_alerts?: boolean;
+  }) =>
+    request<{ contact: WhatsAppContact }>('/api/v1/app/whatsapp/contacts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateWhatsAppContact: (id: string, payload: Partial<Pick<WhatsAppContact, 'connected' | 'auto_alerts' | 'whatsapp_phone'>>) =>
+    request<{ contact: WhatsAppContact }>(`/api/v1/app/whatsapp/contacts/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteWhatsAppContact: (id: string) =>
+    request<{ deleted: boolean }>(`/api/v1/app/whatsapp/contacts/${id}`, { method: 'DELETE' }),
+
+  dispatchWhatsApp: (payload: {
+    individual_id: string;
+    contact_id: string;
+    action_type: WhatsAppActivity['action_type'];
+    summary: string;
+    message_body: string;
+    book_slot_start?: string;
+    book_visit_mode?: 'in_person' | 'online';
+    book_urgency?: 'routine' | 'soon' | 'urgent';
+    save_appointment?: boolean;
+  }) =>
+    request<{ activity: WhatsAppActivity; whatsapp_url: string; appointment?: Appointment }>(
+      '/api/v1/app/whatsapp/dispatch',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
 };

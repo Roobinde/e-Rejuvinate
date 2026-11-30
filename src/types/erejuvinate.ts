@@ -407,3 +407,54 @@ export const appointmentCreateSchema = z.object({
   shareHealthSummary: z.boolean(),
   notes: z.string().max(400).optional(),
 });
+
+export type WhatsAppPartnerCategory = 'family' | 'doctor' | 'medicine_shop';
+
+export interface WhatsAppContact {
+  wa_contact_id: string;
+  individual_id: string;
+  category: WhatsAppPartnerCategory;
+  name: string;
+  role_or_store: string;
+  whatsapp_phone: string;
+  doctor_id?: string;
+  connected: boolean;
+  auto_alerts: boolean;
+  last_active_at: string;
+}
+
+export interface WhatsAppActivity {
+  activity_id: string;
+  individual_id: string;
+  contact_id: string;
+  contact_name: string;
+  category: WhatsAppPartnerCategory;
+  action_type: 'connect' | 'message' | 'booker' | 'medicine';
+  summary: string;
+  message_body: string;
+  whatsapp_url: string;
+  status: 'sent_to_whatsapp' | 'logged';
+  created_at: string;
+}
+
+export const whatsappContactSchema = z.object({
+  individual_id: z.string().min(1),
+  category: z.enum(['family', 'doctor', 'medicine_shop']),
+  name: z.string().trim().min(2, 'Contact name is required').max(80),
+  role_or_store: z.string().trim().min(2, 'Role or pharmacy name is required').max(80),
+  whatsapp_phone: z.string().trim().min(7, 'Enter a valid WhatsApp phone number with country code').max(24),
+  doctor_id: z.string().optional(),
+  auto_alerts: z.boolean().optional(),
+});
+
+export const whatsappDispatchSchema = z.object({
+  individual_id: z.string().min(1),
+  contact_id: z.string().min(1),
+  action_type: z.enum(['connect', 'message', 'booker', 'medicine']),
+  summary: z.string().trim().min(2).max(160),
+  message_body: z.string().trim().min(2).max(1200),
+  book_slot_start: z.string().optional(),
+  book_visit_mode: z.enum(['in_person', 'online']).optional(),
+  book_urgency: z.enum(['routine', 'soon', 'urgent']).optional(),
+  save_appointment: z.boolean().optional(),
+});

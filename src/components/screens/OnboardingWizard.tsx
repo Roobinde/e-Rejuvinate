@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bluetooth, CheckCircle2, ChevronLeft, ChevronRight, Eye, Shield, UserCheck } from 'lucide-react';
+import { Bluetooth, CheckCircle2, ChevronLeft, ChevronRight, Eye, Home, Shield, UserCheck } from 'lucide-react';
 import type { AgeGroup, BloodGroup, RhFactor, SpecialNeedCode, UserAccount } from '../../types/erejuvinate';
 import { AGE_GROUPS, BLOOD_GROUPS, COUNTRIES, SPECIAL_NEEDS } from '../../lib/constants';
 import { api, setSessionToken } from '../../lib/api';
@@ -123,9 +123,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete, 
         <button
           type="button"
           onClick={onCancel}
-          className="min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold text-[#48657E] dark:text-[#95B3CC] hover:bg-[#EAF3F7] dark:hover:bg-[#162B4D]"
+          className="min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold text-[#0F2940] dark:text-[#E6F1F8] border border-[#D8E7F0] dark:border-[#1F375C] bg-white dark:bg-[#112240] hover:bg-[#EAF3F7] dark:hover:bg-[#162B4D] inline-flex items-center gap-2 whitespace-nowrap shrink-0"
         >
-          Back to Sign In
+          <Home className="w-4 h-4 text-[#0077b6] dark:text-[#00f5d4]" />
+          <span>Back to Home</span>
         </button>
       </header>
 

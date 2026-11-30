@@ -2,14 +2,15 @@ import React, { useState } from 'react';
 import {
   ArrowRight,
   BellRing,
+  Building2,
   Eye,
-  HeartPulse,
   HelpCircle,
   LayoutGrid,
   PlayCircle,
   ShieldCheck,
   Sparkles,
   Stethoscope,
+  User,
   Users,
   Watch,
 } from 'lucide-react';
@@ -28,12 +29,17 @@ interface AuthScreenProps {
   onToast: (text: string, tone?: 'success' | 'error' | 'info') => void;
 }
 
-const ROLE_OPTIONS: { role: UserRole; label: string; emailHint: string }[] = [
-  { role: 'individual', label: 'Individual', emailHint: 'ranna.dey@erejuvinate.org' },
-  { role: 'family', label: 'Family Member', emailHint: 'ananya.dey@erejuvinate.org' },
-  { role: 'doctor', label: 'Doctor', emailHint: 'dr.mayalin@mountelizabeth.sg' },
-  { role: 'institution_admin', label: 'Institution', emailHint: 'ops@singaporegeneral.sg' },
-  { role: 'platform_admin', label: 'Admin', emailHint: 'platform.admin@erejuvinate.org' },
+const ROLE_OPTIONS: {
+  role: UserRole;
+  label: string;
+  emailHint: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { role: 'individual', label: 'Individual', emailHint: 'ranna.dey@erejuvinate.org', icon: User },
+  { role: 'family', label: 'Family Member', emailHint: 'ananya.dey@erejuvinate.org', icon: Users },
+  { role: 'doctor', label: 'Doctor', emailHint: 'dr.mayalin@mountelizabeth.sg', icon: Stethoscope },
+  { role: 'institution_admin', label: 'Institute Admin', emailHint: 'ops@singaporegeneral.sg', icon: Building2 },
+  { role: 'platform_admin', label: 'Admin', emailHint: 'platform.admin@erejuvinate.org', icon: ShieldCheck },
 ];
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
@@ -260,20 +266,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 Select User Role
               </label>
               <div className="flex flex-wrap gap-1.5">
-                {ROLE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.role}
-                    type="button"
-                    onClick={() => handleRolePick(opt.role, opt.emailHint)}
-                    className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-                      selectedRole === opt.role
-                        ? 'bg-[#0077b6] border-[#0077b6] text-white'
-                        : 'bg-[#F4F9FB] dark:bg-[#162B4D] border-[#D8E7F0] dark:border-[#243E66] text-[#0F2940] dark:text-[#C6DDF0] hover:border-[#00bbf9]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+                {ROLE_OPTIONS.map((opt) => {
+                  const RoleIcon = opt.icon;
+                  return (
+                    <button
+                      key={opt.role}
+                      type="button"
+                      onClick={() => handleRolePick(opt.role, opt.emailHint)}
+                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                        selectedRole === opt.role
+                          ? 'bg-[#0077b6] border-[#0077b6] text-white'
+                          : 'bg-[#F4F9FB] dark:bg-[#162B4D] border-[#D8E7F0] dark:border-[#243E66] text-[#0F2940] dark:text-[#C6DDF0] hover:border-[#00bbf9]'
+                      }`}
+                    >
+                      <RoleIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -371,18 +381,21 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               Quick Demo Access (Pre-Seeded Accounts)
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {ROLE_OPTIONS.map((opt) => (
-                <button
-                  key={`quick-${opt.role}`}
-                  type="button"
-                  disabled={loading}
-                  onClick={() => handleQuickRoleLaunch(opt.role)}
-                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#EAF3F7] dark:bg-[#162B4D] hover:bg-[#D8EBF4] dark:hover:bg-[#1E3A66] text-xs font-semibold text-[#0077b6] dark:text-[#00bbf9] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-                >
-                  <HeartPulse className="w-3.5 h-3.5 shrink-0" />
-                  <span>{opt.label}</span>
-                </button>
-              ))}
+              {ROLE_OPTIONS.map((opt) => {
+                const RoleIcon = opt.icon;
+                return (
+                  <button
+                    key={`quick-${opt.role}`}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleQuickRoleLaunch(opt.role)}
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#EAF3F7] dark:bg-[#162B4D] hover:bg-[#D8EBF4] dark:hover:bg-[#1E3A66] text-xs font-semibold text-[#0077b6] dark:text-[#00bbf9] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <RoleIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </section>

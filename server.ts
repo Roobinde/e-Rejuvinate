@@ -10,6 +10,8 @@ import {
   dietLogSchema,
   healthSkillSchema,
   readingInputSchema,
+  whatsappContactSchema,
+  whatsappDispatchSchema,
   type Appointment,
   type BiometricReading,
   type DietLog,
@@ -19,6 +21,8 @@ import {
   type UserAccount,
   type UserHealthSkill,
   type UserRole,
+  type WhatsAppActivity,
+  type WhatsAppContact,
 } from './src/types/erejuvinate.ts';
 import { hashPassword, verifyPassword } from './server/seed.ts';
 import { convertCurrency, dbStore } from './server/store.ts';
@@ -1003,6 +1007,196 @@ export function createApiApp() {
     db.appointments.splice(idx, 1);
     dbStore.save();
     res.json({ deleted: true });
+  });
+
+  // =========================================================================
+  // WHATSAPP CHAT HUB (CONNECT, MSG, BOOKER, MEDICINE)
+  // =========================================================================
+  app.get('/api/v1/app/whatsapp', requireAuth, (req: AuthedRequest, res) => {
+    const personId = String(req.query.individual_id || 'ind-self');
+    if (!canAccessIndividual(req.session!, personId)) {
+      res.status(403).json({ error: 'Access denied for this individual' });
+      return;
+    }
+    const db = dbStore.getState();
+    const contacts = db.whatsapp_contacts
+      .filter((c) => c.individual_id === personId)
+      .sort((a, b) => b.last_active_at.localeCompare(a.last_active_at));
+    const activities = db.whatsapp_activities
+      .filter((a) => a.individual_id === personId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const medicines = db.medicines.filter((m) => m.individual_id === personId);
+
+    res.json({
+      contacts,
+      activities,
+      doctors: db.doctors,
+      medicines,
+    });
+  });
+
+  app.post('/api/v1/app/whatsapp/contacts', requireAuth, (req: AuthedRequest, res) => {
+    const parsed = whatsappContactSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid WhatsApp contact data' });
+      return;
+    }
+    if (!canAccessIndividual(req.session!, parsed.data.individual_id)) {
+      res.status(403).json({ error: 'Access denied' });
+      return;
+    }
+    const db = dbStore.getState();
+    const digits = parsed.data.whatsapp_phone.replace(/\D/g, '');
+    if (digits.length < 7) {
+      res.status(400).json({ error: 'Please include a valid WhatsApp phone number with country code.' });
+      return;
+    }
+    const contact: WhatsAppContact = {
+      wa_contact_id: `wa-${crypto.randomUUID().slice(0, 8)}`,
+      individual_id: parsed.data.individual_id,
+      category: parsed.data.category,
+      name: parsed.data.name,
+      role_or_store: parsed.data.role_or_store,
+      whatsapp_phone: parsed.data.whatsapp_phone.trim(),
+      doctor_id: parsed.data.doctor_id,
+      connected: true,
+      auto_alerts: Boolean(parsed.data.auto_alerts),
+      last_active_at: new Date().toISOString(),
+    };
+    db.whatsapp_contacts.unshift(contact);
+    dbStore.appendAudit(
+      req.session!.name,
+      req.session!.role,
+      'CONNECT_WHATSAPP_CONTACT',
+      'whatsapp_contacts',
+      contact.wa_contact_id,
+      `Connected ${contact.name} (${contact.category}) on WhatsApp`
+    );
+    dbStore.save();
+    res.status(201).json({ contact });
+  });
+
+  app.put('/api/v1/app/whatsapp/contacts/:id', requireAuth, (req: AuthedRequest, res) => {
+    const db = dbStore.getState();
+    const contact = db.whatsapp_contacts.find((c) => c.wa_contact_id === req.params.id);
+    if (!contact) {
+      res.status(404).json({ error: 'WhatsApp contact not found' });
+      return;
+    }
+    if (!canAccessIndividual(req.session!, contact.individual_id)) {
+      res.status(403).json({ error: 'Access denied' });
+      return;
+    }
+    const { connected, auto_alerts, whatsapp_phone } = req.body ?? {};
+    if (typeof connected === 'boolean') contact.connected = connected;
+    if (typeof auto_alerts === 'boolean') contact.auto_alerts = auto_alerts;
+    if (typeof whatsapp_phone === 'string' && whatsapp_phone.replace(/\D/g, '').length >= 7) {
+      contact.whatsapp_phone = whatsapp_phone.trim();
+    }
+    contact.last_active_at = new Date().toISOString();
+    dbStore.save();
+    res.json({ contact });
+  });
+
+  app.delete('/api/v1/app/whatsapp/contacts/:id', requireAuth, (req: AuthedRequest, res) => {
+    const db = dbStore.getState();
+    const idx = db.whatsapp_contacts.findIndex((c) => c.wa_contact_id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'WhatsApp contact not found' });
+      return;
+    }
+    if (!canAccessIndividual(req.session!, db.whatsapp_contacts[idx].individual_id)) {
+      res.status(403).json({ error: 'Access denied' });
+      return;
+    }
+    db.whatsapp_contacts.splice(idx, 1);
+    dbStore.save();
+    res.json({ deleted: true });
+  });
+
+  app.post('/api/v1/app/whatsapp/dispatch', requireAuth, (req: AuthedRequest, res) => {
+    const parsed = whatsappDispatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid WhatsApp dispatch payload' });
+      return;
+    }
+    if (!canAccessIndividual(req.session!, parsed.data.individual_id)) {
+      res.status(403).json({ error: 'Access denied' });
+      return;
+    }
+    const db = dbStore.getState();
+    const person = db.individuals.find((i) => i.individual_id === parsed.data.individual_id);
+    const contact = db.whatsapp_contacts.find((c) => c.wa_contact_id === parsed.data.contact_id);
+    if (!person || !contact) {
+      res.status(404).json({ error: 'Individual or WhatsApp contact not found' });
+      return;
+    }
+
+    const digits = contact.whatsapp_phone.replace(/\D/g, '');
+    const whatsapp_url = `https://wa.me/${digits}?text=${encodeURIComponent(parsed.data.message_body)}`;
+    const now = new Date().toISOString();
+    contact.last_active_at = now;
+    contact.connected = true;
+
+    let createdAppointment: Appointment | undefined;
+    if (parsed.data.action_type === 'booker' && parsed.data.save_appointment && contact.doctor_id) {
+      const doctor = db.doctors.find((d) => d.doctor_id === contact.doctor_id);
+      if (doctor) {
+        const currency = person.preferred_currency || 'SGD';
+        const visitMode = parsed.data.book_visit_mode || 'online';
+        createdAppointment = {
+          appointment_id: `apt-${crypto.randomUUID().slice(0, 8)}`,
+          individual_id: person.individual_id,
+          person_name: `${person.full_name} (${person.relation_label})`,
+          doctor_id: doctor.doctor_id,
+          doctor_name: doctor.name,
+          specialty: doctor.specialty,
+          institution_name: doctor.institution_name,
+          slot_start: parsed.data.book_slot_start || new Date(Date.now() + 86400000).toISOString().slice(0, 16),
+          care_option: visitMode === 'online' ? 'online' : 'specialist',
+          visit_mode: visitMode,
+          reason: parsed.data.summary,
+          urgency: parsed.data.book_urgency || 'routine',
+          status: 'requested',
+          fee_amount: convertCurrency(doctor.fee_usd, currency),
+          currency_code: currency,
+          share_summary: true,
+          notes: 'Booked via eRejuvinate WhatsApp Chat Booker',
+          created_at: now,
+        };
+        db.appointments.unshift(createdAppointment);
+      }
+    }
+
+    const activity: WhatsAppActivity = {
+      activity_id: `wact-${crypto.randomUUID().slice(0, 8)}`,
+      individual_id: person.individual_id,
+      contact_id: contact.wa_contact_id,
+      contact_name: contact.name,
+      category: contact.category,
+      action_type: parsed.data.action_type,
+      summary: parsed.data.summary,
+      message_body: parsed.data.message_body,
+      whatsapp_url,
+      status: 'sent_to_whatsapp',
+      created_at: now,
+    };
+    db.whatsapp_activities.unshift(activity);
+    dbStore.appendAudit(
+      req.session!.name,
+      req.session!.role,
+      'WHATSAPP_DISPATCH',
+      'whatsapp_activities',
+      activity.activity_id,
+      `[${activity.action_type.toUpperCase()}] to ${contact.name} (${contact.category})`
+    );
+    dbStore.save();
+
+    res.status(201).json({
+      activity,
+      whatsapp_url,
+      appointment: createdAppointment,
+    });
   });
 
   // =========================================================================

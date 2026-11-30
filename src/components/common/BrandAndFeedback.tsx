@@ -72,19 +72,19 @@ export const ConcentricWearableRings: React.FC<{
 }> = ({ readiness, hydrationPct, sleepPct, riskLevel }) => {
   const clamp = (v: number) => Math.max(8, Math.min(100, v));
   const r1 = 68;
-  const r2 = 52;
-  const r3 = 36;
+  const r2 = 53;
+  const r3 = 38;
   const c1 = 2 * Math.PI * r1;
   const c2 = 2 * Math.PI * r2;
   const c3 = 2 * Math.PI * r3;
 
   return (
-    <div className="relative flex items-center justify-center w-44 h-44 shrink-0">
+    <div className="relative flex items-center justify-center w-36 h-36 sm:w-40 sm:h-40 shrink-0 overflow-hidden">
       <svg viewBox="0 0 160 160" className="w-full h-full -rotate-90" aria-label={`Readiness ${readiness}%`}>
         {/* Track rings */}
-        <circle cx="80" cy="80" r={r1} fill="none" stroke="currentColor" strokeWidth="11" className="text-[#E2EEF4] dark:text-[#1B3154]" />
-        <circle cx="80" cy="80" r={r2} fill="none" stroke="currentColor" strokeWidth="11" className="text-[#E2EEF4] dark:text-[#1B3154]" />
-        <circle cx="80" cy="80" r={r3} fill="none" stroke="currentColor" strokeWidth="11" className="text-[#E2EEF4] dark:text-[#1B3154]" />
+        <circle cx="80" cy="80" r={r1} fill="none" stroke="currentColor" strokeWidth="9.5" className="text-[#E2EEF4] dark:text-[#1B3154]" />
+        <circle cx="80" cy="80" r={r2} fill="none" stroke="currentColor" strokeWidth="9.5" className="text-[#E2EEF4] dark:text-[#1B3154]" />
+        <circle cx="80" cy="80" r={r3} fill="none" stroke="currentColor" strokeWidth="9.5" className="text-[#E2EEF4] dark:text-[#1B3154]" />
 
         {/* Active progress arcs */}
         <circle
@@ -93,7 +93,7 @@ export const ConcentricWearableRings: React.FC<{
           r={r1}
           fill="none"
           stroke="#00bbf9"
-          strokeWidth="11"
+          strokeWidth="9.5"
           strokeLinecap="round"
           strokeDasharray={c1}
           strokeDashoffset={c1 * (1 - clamp(readiness) / 100)}
@@ -105,7 +105,7 @@ export const ConcentricWearableRings: React.FC<{
           r={r2}
           fill="none"
           stroke="#00f5d4"
-          strokeWidth="11"
+          strokeWidth="9.5"
           strokeLinecap="round"
           strokeDasharray={c2}
           strokeDashoffset={c2 * (1 - clamp(hydrationPct) / 100)}
@@ -117,18 +117,18 @@ export const ConcentricWearableRings: React.FC<{
           r={r3}
           fill="none"
           stroke="#80ed99"
-          strokeWidth="11"
+          strokeWidth="9.5"
           strokeLinecap="round"
           strokeDasharray={c3}
           strokeDashoffset={c3 * (1 - clamp(sleepPct) / 100)}
           className="transition-all duration-500"
         />
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-        <span className="font-mono-tabular text-2xl font-bold text-[#0F2940] dark:text-[#E6F1F8]">
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2 pointer-events-none">
+        <span className="font-mono-tabular text-xl font-bold leading-none text-[#0F2940] dark:text-[#E6F1F8]">
           {readiness}
         </span>
-        <span className="text-[11px] font-medium text-[#48657E] dark:text-[#95B3CC]">
+        <span className="mt-1 text-[10px] font-semibold leading-tight text-[#48657E] dark:text-[#95B3CC]">
           {riskLevel === 'HIGH' ? 'Alert' : riskLevel === 'MEDIUM' ? 'Steady' : 'Optimal'}
         </span>
       </div>
@@ -146,16 +146,18 @@ export const Sparkline: React.FC<{ values: number[]; stroke?: string; height?: n
   const max = Math.max(...values);
   const range = max - min || 1;
   const width = 120;
+  const padX = 4;
+  const padY = 5;
   const points = values
     .map((v, i) => {
-      const x = (i / (values.length - 1)) * width;
-      const y = height - 4 - ((v - min) / range) * (height - 8);
+      const x = padX + (i / (values.length - 1)) * (width - padX * 2);
+      const y = height - padY - ((v - min) / range) * (height - padY * 2);
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-9 overflow-visible" aria-hidden="true">
+    <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-9 overflow-hidden block" aria-hidden="true">
       <polyline
         fill="none"
         stroke={stroke}

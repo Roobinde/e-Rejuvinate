@@ -2,15 +2,21 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   BarChart3,
+  Building2,
   Database,
   HeartHandshake,
   Home,
   Menu,
+  MessageCircle,
   Moon,
   PlusCircle,
+  ShieldCheck,
   Sparkles,
+  Stethoscope,
   Sun,
+  User,
   UserCircle,
+  Users,
   X,
 } from 'lucide-react';
 import type {
@@ -39,9 +45,10 @@ import { CareAndProgramsScreen } from './components/screens/CareAndProgramsScree
 import { AnalyticsScreen } from './components/screens/AnalyticsScreen';
 import { RecordsManagerScreen } from './components/screens/RecordsManagerScreen';
 import { ProfileSettingsScreen } from './components/screens/ProfileSettingsScreen';
+import { WhatsAppChatScreen } from './components/screens/WhatsAppChatScreen';
 
 type EntryStage = 'splash' | 'auth' | 'onboarding' | 'app';
-type AppTab = 'home' | 'log' | 'coach' | 'care' | 'analytics' | 'records' | 'profile';
+type AppTab = 'home' | 'log' | 'coach' | 'whatsapp' | 'care' | 'analytics' | 'records' | 'profile';
 
 export default function App() {
   const [stage, setStage] = useState<EntryStage>('splash');
@@ -156,9 +163,10 @@ export default function App() {
   };
 
   const navItems: { id: AppTab; label: string; shortLabel: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'home', label: 'Dashboard', shortLabel: 'Home', icon: Home },
+    { id: 'home', label: 'Dashboard Home', shortLabel: 'Home', icon: Home },
     { id: 'log', label: 'Vitals, Diet & Skills', shortLabel: 'Log', icon: PlusCircle },
     { id: 'coach', label: 'AI Coach', shortLabel: 'AI Coach', icon: Sparkles },
+    { id: 'whatsapp', label: 'WhatsApp Chat', shortLabel: 'WhatsApp', icon: MessageCircle },
     { id: 'care', label: 'Guided & Care', shortLabel: 'Care', icon: HeartHandshake },
     { id: 'analytics', label: 'Analytics & Rules', shortLabel: 'Analytics', icon: BarChart3 },
     { id: 'records', label: 'Records & Consoles', shortLabel: 'Records', icon: Database },
@@ -168,7 +176,7 @@ export default function App() {
   const handleNavigate = (tab: string) => {
     if (tab === 'programs') {
       setActiveTab('care');
-    } else if (['home', 'log', 'coach', 'care', 'analytics', 'records', 'profile'].includes(tab)) {
+    } else if (['home', 'log', 'coach', 'whatsapp', 'care', 'analytics', 'records', 'profile'].includes(tab)) {
       setActiveTab(tab as AppTab);
     }
     setTabletMenuOpen(false);
@@ -256,22 +264,50 @@ export default function App() {
           </nav>
         </div>
 
-        <div className="space-y-3 pt-4 border-t border-[#E2EEF4] dark:border-[#1F375C]">
+        <div className="space-y-2.5 pt-4 border-t border-[#E2EEF4] dark:border-[#1F375C]">
+          <button
+            type="button"
+            onClick={() => setStage('auth')}
+            className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#112240] border border-[#D8E7F0] dark:border-[#243E66] hover:border-[#00bbf9] text-xs font-semibold flex items-center justify-between text-[#0F2940] dark:text-[#E6F1F8]"
+          >
+            <span>Back to Home Screen</span>
+            <Home className="w-4 h-4 text-[#0077b6] dark:text-[#00f5d4]" />
+          </button>
+
           <button
             type="button"
             onClick={() => setDarkMode((d) => !d)}
-            className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F4F9FB] dark:bg-[#172C4E] border border-[#E2EEF4] dark:border-[#243E66] text-xs font-semibold flex items-center justify-between"
+            className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F4F9FB] dark:bg-[#172C4E] border border-[#E2EEF4] dark:border-[#243E66] text-xs font-semibold flex items-center justify-between"
           >
             <span>{darkMode ? 'Light Canvas' : 'Deep Navy Dark'}</span>
             {darkMode ? <Sun className="w-4 h-4 text-[#ff8800]" /> : <Moon className="w-4 h-4 text-[#0077b6]" />}
           </button>
 
           {currentUser && (
-            <div className="px-2">
-              <p className="text-xs font-bold truncate">{currentUser.name}</p>
-              <p className="text-[11px] text-[#5B7890] dark:text-[#86A4BE] capitalize">
-                {currentUser.role.replace('_', ' ')}
-              </p>
+            <div className="px-2 flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[#EAF5FA] dark:bg-[#172C4E] text-[#0077b6] dark:text-[#00f5d4] flex items-center justify-center shrink-0">
+                {currentUser.role === 'family' ? (
+                  <Users className="w-4 h-4" />
+                ) : currentUser.role === 'doctor' ? (
+                  <Stethoscope className="w-4 h-4" />
+                ) : currentUser.role === 'institution_admin' ? (
+                  <Building2 className="w-4 h-4" />
+                ) : currentUser.role === 'platform_admin' ? (
+                  <ShieldCheck className="w-4 h-4" />
+                ) : (
+                  <User className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold truncate">{currentUser.name}</p>
+                <p className="text-[11px] text-[#5B7890] dark:text-[#86A4BE]">
+                  {currentUser.role === 'institution_admin'
+                    ? 'Institute Admin'
+                    : currentUser.role === 'family'
+                    ? 'Family Member'
+                    : currentUser.role.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+                </p>
+              </div>
             </div>
           )}
         </div>
@@ -294,11 +330,14 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            {person && (
-              <span className="text-xs font-semibold text-[#0077b6] dark:text-[#00f5d4] hidden sm:inline">
-                {person.full_name}
-              </span>
-            )}
+            <button
+              type="button"
+              onClick={() => (activeTab !== 'home' ? handleNavigate('home') : setStage('auth'))}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#EAF5FA] dark:bg-[#172C4E] border border-[#CBE3F4] dark:border-[#244370] text-xs font-semibold text-[#0077b6] dark:text-[#6CD4FF] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span>{activeTab !== 'home' ? 'Back to Home' : 'Home Screen'}</span>
+            </button>
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
@@ -311,6 +350,26 @@ export default function App() {
         </header>
 
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-8">
+          {/* Explicit Back to Home Navigation Bar when inside a sub-view */}
+          {activeTab !== 'home' && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => handleNavigate('home')}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-white/95 dark:bg-[#112240] border border-[#D8E7F0] dark:border-[#1F375C] hover:border-[#00bbf9] text-xs sm:text-sm font-semibold text-[#0F2940] dark:text-[#E6F1F8] inline-flex items-center gap-2 shadow-sm transition-colors whitespace-nowrap shrink-0"
+              >
+                <Home className="w-4 h-4 text-[#0077b6] dark:text-[#00f5d4]" />
+                <span>Back to Dashboard Home</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStage('auth')}
+                className="hidden lg:inline-flex min-h-[42px] px-4 py-2 rounded-xl bg-white/80 dark:bg-[#112240]/80 border border-[#D8E7F0] dark:border-[#1F375C] hover:border-[#00bbf9] text-xs font-semibold text-[#48657E] dark:text-[#95B3CC] items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <span>Back to Home Screen</span>
+              </button>
+            </div>
+          )}
           {activeTab === 'home' && (
             <DashboardScreen
               people={people}
@@ -356,6 +415,16 @@ export default function App() {
           )}
 
           {activeTab === 'coach' && <AICoachScreen person={person} onToast={pushToast} />}
+
+          {activeTab === 'whatsapp' && (
+            <WhatsAppChatScreen
+              person={person}
+              readings={readings}
+              medicines={medicines}
+              onRefresh={() => loadFamilyAndDashboard(activePersonId)}
+              onToast={pushToast}
+            />
+          )}
 
           {activeTab === 'care' && (
             <CareAndProgramsScreen
@@ -415,8 +484,8 @@ export default function App() {
         {[
           { id: 'home', label: 'Home', icon: Home },
           { id: 'log', label: 'Log', icon: PlusCircle },
+          { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
           { id: 'coach', label: 'Coach', icon: Sparkles },
-          { id: 'care', label: 'Care', icon: HeartHandshake },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -439,7 +508,7 @@ export default function App() {
           type="button"
           onClick={() => setMobileMoreOpen((o) => !o)}
           className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
-            ['analytics', 'records', 'profile'].includes(activeTab)
+            ['care', 'analytics', 'records', 'profile'].includes(activeTab)
               ? 'text-[#0077b6] dark:text-[#00f5d4]'
               : 'text-[#5B7890] dark:text-[#86A4BE]'
           }`}
@@ -483,6 +552,17 @@ export default function App() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                setStage('auth');
+              }}
+              className="w-full min-h-[48px] px-4 rounded-xl border border-[#D8E7F0] dark:border-[#243E66] flex items-center gap-3 text-sm font-semibold"
+            >
+              <Home className="w-5 h-5 text-[#0077b6] dark:text-[#00f5d4]" />
+              <span>Back to Home Screen</span>
+            </button>
           </div>
         </div>
       )}

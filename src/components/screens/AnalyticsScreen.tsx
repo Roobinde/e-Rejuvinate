@@ -67,12 +67,15 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
   const max = vals.length ? Math.max(...vals) : 100;
   const range = max - min || 1;
   const svgW = 560;
-  const svgH = 170;
+  const svgH = 180;
+  const padX = 42;
+  const padTop = 32;
+  const padBottom = 26;
 
   const points = series
     .map((pt, i) => {
-      const x = series.length > 1 ? 24 + (i / (series.length - 1)) * (svgW - 48) : svgW / 2;
-      const y = svgH - 28 - ((pt.value_numeric - min) / range) * (svgH - 52);
+      const x = series.length > 1 ? padX + (i / (series.length - 1)) * (svgW - padX * 2) : svgW / 2;
+      const y = svgH - padBottom - ((pt.value_numeric - min) / range) * (svgH - padTop - padBottom);
       return { x, y, pt };
     });
 
@@ -139,11 +142,11 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
       </div>
 
       {/* Trend Chart Card */}
-      <div className="rounded-2xl bg-white dark:bg-[#112240] border border-[#E2EEF4] dark:border-[#1F375C] p-6 shadow-sm space-y-4">
+      <div className="min-w-0 overflow-hidden rounded-2xl bg-white dark:bg-[#112240] border border-[#E2EEF4] dark:border-[#1F375C] p-5 sm:p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Activity className="w-5 h-5 text-[#0077b6] dark:text-[#00f5d4]" />
-            <h2 className="font-display text-lg font-bold text-[#0F2940] dark:text-[#E6F1F8]">
+          <div className="flex items-center gap-2 min-w-0">
+            <Activity className="w-5 h-5 text-[#0077b6] dark:text-[#00f5d4] shrink-0" />
+            <h2 className="font-display text-base sm:text-lg font-bold text-[#0F2940] dark:text-[#E6F1F8] truncate">
               Biometric Trend Comparison
             </h2>
           </div>
@@ -179,19 +182,31 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
             Log at least 2 {selectedMetric.replace('_', ' ')} readings to view the trend curve.
           </div>
         ) : (
-          <div className="w-full overflow-x-auto">
-            <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full min-w-[440px] h-48">
+          <div className="w-full rounded-xl overflow-hidden bg-[#F8FCFE] dark:bg-[#0D1C34] border border-[#E2EEF4] dark:border-[#1F375C] p-3">
+            <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-44 sm:h-48 block overflow-hidden">
               <defs>
                 <linearGradient id="trendGrad" x1="0" x2="0" y1="0" y2="1">
                   <stop offset="0%" stopColor="#00bbf9" stopOpacity="0.28" />
                   <stop offset="100%" stopColor="#80ed99" stopOpacity="0.02" />
                 </linearGradient>
               </defs>
+              {[padTop, (padTop + (svgH - padBottom)) / 2, svgH - padBottom].map((gy, idx) => (
+                <line
+                  key={idx}
+                  x1={padX - 10}
+                  x2={svgW - padX + 10}
+                  y1={gy}
+                  y2={gy}
+                  stroke="currentColor"
+                  strokeDasharray="3 4"
+                  className="text-[#DCE9F0] dark:text-[#1F375C]"
+                />
+              ))}
               <polygon
                 fill="url(#trendGrad)"
-                points={`${points[0].x},${svgH - 22} ${points.map((p) => `${p.x},${p.y}`).join(' ')} ${
+                points={`${points[0].x},${svgH - padBottom} ${points.map((p) => `${p.x},${p.y}`).join(' ')} ${
                   points[points.length - 1].x
-                },${svgH - 22}`}
+                },${svgH - padBottom}`}
               />
               <polyline
                 fill="none"
@@ -203,10 +218,10 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
               />
               {points.map((p, idx) => (
                 <g key={idx}>
-                  <circle cx={p.x} cy={p.y} r="5" fill="#00f5d4" stroke="#0077b6" strokeWidth="2" />
+                  <circle cx={p.x} cy={p.y} r="4.5" fill="#00f5d4" stroke="#0077b6" strokeWidth="2" />
                   <text
                     x={p.x}
-                    y={p.y - 10}
+                    y={Math.max(15, p.y - 11)}
                     textAnchor="middle"
                     className="fill-[#0F2940] dark:fill-[#E6F1F8] text-[10px] font-bold"
                   >

@@ -9,7 +9,7 @@ import type {
   RiskLevel,
   UserRole,
 } from '../src/types/erejuvinate.ts';
-import { createSeedDatabase, type DatabaseState } from './seed.ts';
+import { createDefaultWhatsAppSeed, createSeedDatabase, type DatabaseState } from './seed.ts';
 
 const DATA_DIR =
   process.env.VERCEL === '1'
@@ -30,6 +30,16 @@ class PersistentStore {
         const raw = fs.readFileSync(DB_FILE, 'utf-8');
         const parsed = JSON.parse(raw) as DatabaseState;
         if (parsed && Array.isArray(parsed.individuals) && Array.isArray(parsed.readings)) {
+          if (!Array.isArray(parsed.whatsapp_contacts) || !Array.isArray(parsed.whatsapp_activities)) {
+            const waSeed = createDefaultWhatsAppSeed();
+            parsed.whatsapp_contacts = Array.isArray(parsed.whatsapp_contacts)
+              ? parsed.whatsapp_contacts
+              : waSeed.whatsapp_contacts;
+            parsed.whatsapp_activities = Array.isArray(parsed.whatsapp_activities)
+              ? parsed.whatsapp_activities
+              : waSeed.whatsapp_activities;
+            this.persist(parsed);
+          }
           return parsed;
         }
       }
