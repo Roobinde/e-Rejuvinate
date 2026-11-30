@@ -14,9 +14,12 @@ import {
   whatsappDispatchSchema,
   type AICoachPlan,
   type Appointment,
+  type AssociatedPartner,
   type BiometricReading,
   type DietLog,
+  type DoctorListing,
   type IndividualProfile,
+  type Institution,
   type MedicineItem,
   type RiskRule,
   type UserAccount,
@@ -273,11 +276,227 @@ export function createApiApp() {
     res.json({ status: 'ok', service: 'erejuvinate-api', timestamp: new Date().toISOString() });
   });
 
+  function ensurePartnerDirectoryRecord(
+    db: ReturnType<typeof dbStore.getState>,
+    user: UserAccount,
+    opts?: { specialty?: string; institutionName?: string; countryCode?: string }
+  ): AssociatedPartner | undefined {
+    if (user.role !== 'doctor' && user.role !== 'institution_admin') return undefined;
+    const cleanName = user.name.trim();
+    const countryCode = opts?.countryCode || 'SG';
+
+    if (user.role === 'doctor') {
+      const existingDoc = db.doctors.find(
+        (d) =>
+          d.name.toLowerCase() === cleanName.toLowerCase() ||
+          d.doctor_id === `doc-${user.user_id}`
+      );
+      if (existingDoc) {
+        return {
+          id: existingDoc.doctor_id,
+          role: 'doctor',
+          name: existingDoc.name,
+          specialty_or_department: existingDoc.specialty,
+          institution_name: existingDoc.institution_name,
+          verification_status: existingDoc.verification_status,
+          email_hint: user.email,
+          joined_at: user.created_at,
+        };
+      }
+
+      const allowedSpecialties: DoctorListing['specialty'][] = [
+        'Cardiology',
+        'Endocrinology',
+        'Nephrology',
+        'Neurology',
+        'Obstetrics',
+        'General Practice',
+      ];
+      const specialty = allowedSpecialties.includes(opts?.specialty as DoctorListing['specialty'])
+        ? (opts!.specialty as DoctorListing['specialty'])
+        : 'General Practice';
+      const instName = (opts?.institutionName || `${cleanName} Clinic`).trim().slice(0, 120);
+      let inst = db.institutions.find((i) => i.name.toLowerCase() === instName.toLowerCase());
+      if (!inst) {
+        inst = {
+          institution_id: `inst-${crypto.randomUUID().slice(0, 8)}`,
+          name: instName,
+          institution_type: 'specialist',
+          country_code: countryCode,
+          address: 'Partner Practice · Telehealth & Clinic',
+          phone: user.phone || '+65 6000 0000',
+          status: 'active',
+        };
+        db.institutions.push(inst);
+      }
+
+      const doctorName = /^dr\./i.test(cleanName) ? cleanName : `Dr. ${cleanName}`;
+      const newDoc: DoctorListing = {
+        doctor_id: `doc-${user.user_id}`.slice(0, 64),
+        name: doctorName,
+        specialty,
+        institution_id: inst.institution_id,
+        institution_name: inst.name,
+        care_options: ['specialist', 'online'],
+        fee_usd: 75,
+        waiting_days: 1,
+        distance_km: 3.0,
+        verification_status: 'pending',
+        licence_number: `SMC-${user.user_id.slice(-6).toUpperCase()}`,
+        next_slots: [],
+      };
+      db.doctors.unshift(newDoc);
+      return {
+        id: newDoc.doctor_id,
+        role: 'doctor',
+        name: newDoc.name,
+        specialty_or_department: newDoc.specialty,
+        institution_name: newDoc.institution_name,
+        verification_status: newDoc.verification_status,
+        email_hint: user.email,
+        joined_at: user.created_at,
+      };
+    }
+
+    const instName = (opts?.institutionName || cleanName).trim().slice(0, 120);
+    let inst = db.institutions.find(
+      (i) =>
+        i.name.toLowerCase() === instName.toLowerCase() ||
+        i.institution_id === `inst-${user.user_id}`
+    );
+    if (!inst) {
+      inst = {
+        institution_id: `inst-${user.user_id}`.slice(0, 64),
+        name: instName,
+        institution_type: 'public',
+        country_code: countryCode,
+        address: 'Registered Partner Healthcare Institution',
+        phone: user.phone || '+65 6000 0000',
+        status: 'active',
+      };
+      db.institutions.unshift(inst);
+    }
+
+    return {
+      id: inst.institution_id,
+      role: 'institution_admin',
+      name: cleanName,
+      specialty_or_department: 'Hospital / Clinic Operations',
+      institution_name: inst.name,
+      verification_status: inst.status,
+      email_hint: user.email,
+      joined_at: user.created_at,
+    };
+  }
+
+  app.get('/api/v1/public/partners', (_req, res) => {
+    const db = dbStore.getState();
+
+    const doctorPartners: AssociatedPartner[] = db.doctors.map((d) => {
+      const matchedUser = db.users.find(
+        (u) =>
+          u.role === 'doctor' &&
+          (u.name.toLowerCase() === d.name.toLowerCase() ||
+            `dr. ${u.name.toLowerCase()}` === d.name.toLowerCase() ||
+            d.doctor_id === `doc-${u.user_id}`)
+      );
+      return {
+        id: d.doctor_id,
+        role: 'doctor',
+        name: d.name,
+        specialty_or_department: d.specialty,
+        institution_name: d.institution_name,
+        verification_status: d.verification_status,
+        email_hint: matchedUser?.email,
+        joined_at: matchedUser?.created_at,
+      };
+    });
+
+    for (const u of db.users) {
+      if (u.role !== 'doctor') continue;
+      const existsInDoctors = doctorPartners.some(
+        (dp) =>
+          dp.email_hint === u.email ||
+          dp.name.toLowerCase() === u.name.toLowerCase() ||
+          dp.name.toLowerCase() === `dr. ${u.name.toLowerCase()}`
+      );
+      if (!existsInDoctors) {
+        doctorPartners.unshift({
+          id: `doc-${u.user_id}`,
+          role: 'doctor',
+          name: /^dr\./i.test(u.name) ? u.name : `Dr. ${u.name}`,
+          specialty_or_department: 'General Practice',
+          institution_name: 'eRejuvinate Care Network',
+          verification_status: 'pending',
+          email_hint: u.email,
+          joined_at: u.created_at,
+        });
+      }
+    }
+
+    const instAdmins: AssociatedPartner[] = [];
+    const seenInstKeys = new Set<string>();
+
+    for (const u of db.users) {
+      if (u.role !== 'institution_admin') continue;
+      const linkedInst =
+        db.institutions.find((i) => i.institution_id === `inst-${u.user_id}`) ||
+        db.institutions.find((i) =>
+          u.email.includes('singaporegeneral') ? i.institution_id === 'inst-2' : i.name.toLowerCase() === u.name.toLowerCase()
+        );
+      const instName = linkedInst?.name || u.name;
+      seenInstKeys.add(linkedInst?.institution_id || u.user_id);
+      instAdmins.push({
+        id: linkedInst?.institution_id || u.user_id,
+        role: 'institution_admin',
+        name: u.name,
+        specialty_or_department: 'Hospital / Clinic Operations',
+        institution_name: instName,
+        verification_status: linkedInst?.status || 'active',
+        email_hint: u.email,
+        joined_at: u.created_at,
+      });
+    }
+
+    for (const inst of db.institutions) {
+      if (seenInstKeys.has(inst.institution_id)) continue;
+      instAdmins.push({
+        id: inst.institution_id,
+        role: 'institution_admin',
+        name: `${inst.name} Admin`,
+        specialty_or_department: inst.institution_type.replace(/_/g, ' '),
+        institution_name: inst.name,
+        verification_status: inst.status,
+      });
+    }
+
+    res.json({
+      doctors: doctorPartners,
+      institution_admins: instAdmins,
+      total: doctorPartners.length + instAdmins.length,
+    });
+  });
+
   // =========================================================================
   // AUTHENTICATION ENDPOINTS (Section 8.11.2)
   // =========================================================================
   app.post('/api/v1/app/auth/register', (req, res) => {
-    const { name, email, phone, password, ageGroup, bloodGroup, rh, conditions, country, language, guardianConsent } = req.body ?? {};
+    const {
+      name,
+      email,
+      phone,
+      password,
+      role,
+      specialty,
+      institutionName,
+      ageGroup,
+      bloodGroup,
+      rh,
+      conditions,
+      country,
+      language,
+      guardianConsent,
+    } = req.body ?? {};
     if (!name || !email || !password || typeof password !== 'string' || password.length < 6) {
       res.status(400).json({ error: 'Name, valid email, and password (6+ chars) are required.' });
       return;
@@ -288,7 +507,10 @@ export function createApiApp() {
       res.status(409).json({ error: 'An account with this email already exists.' });
       return;
     }
-    if ((ageGroup === '5-12' || ageGroup === '13-19') && !guardianConsent) {
+    const allowedSignupRoles: UserRole[] = ['individual', 'family', 'doctor', 'institution_admin'];
+    const targetRole: UserRole = allowedSignupRoles.includes(role) ? role : 'individual';
+
+    if (targetRole === 'individual' && (ageGroup === '5-12' || ageGroup === '13-19') && !guardianConsent) {
       res.status(400).json({ error: 'Guardian consent name is required for ages 5 to 19.' });
       return;
     }
@@ -308,7 +530,7 @@ export function createApiApp() {
       email: String(email).trim(),
       phone: String(phone || '+65 9000 0000'),
       name: String(name).trim(),
-      role: 'individual',
+      role: targetRole,
       status: 'active',
       mfa_enabled: true,
       locale: language === 'es' ? 'es-ES' : language === 'zh' ? 'zh-SG' : 'en-SG',
@@ -339,7 +561,12 @@ export function createApiApp() {
 
     db.users.push(newUser);
     db.individuals.push(newInd);
-    dbStore.appendAudit(newUser.name, 'individual', 'REGISTER_ACCOUNT', 'users', userId, 'Self-registration with consent');
+    const partner = ensurePartnerDirectoryRecord(db, newUser, {
+      specialty: typeof specialty === 'string' ? specialty : undefined,
+      institutionName: typeof institutionName === 'string' ? institutionName : undefined,
+      countryCode: country || 'SG',
+    });
+    dbStore.appendAudit(newUser.name, newUser.role, 'REGISTER_ACCOUNT', 'users', userId, `Self-registration (${targetRole})`);
     dbStore.save();
 
     const token = signSessionToken({
@@ -354,6 +581,7 @@ export function createApiApp() {
       token,
       user: sanitizeUser(newUser),
       individual: newInd,
+      partner,
     });
   });
 
@@ -448,6 +676,11 @@ export function createApiApp() {
       const displayName = (fbUser.displayName || email.split('@')[0] || 'Google User').trim();
       const db = dbStore.getState();
 
+      const allowedGoogleRoles: UserRole[] = ['individual', 'family', 'doctor', 'institution_admin'];
+      const requestedRole: UserRole | undefined = allowedGoogleRoles.includes(req.body?.role)
+        ? (req.body.role as UserRole)
+        : undefined;
+
       let user = db.users.find((u) => u.user_id === safeUid || u.email.toLowerCase() === email);
       if (!user) {
         user = {
@@ -455,7 +688,7 @@ export function createApiApp() {
           email,
           phone: '+65 9000 0000',
           name: displayName,
-          role: 'individual',
+          role: requestedRole || 'individual',
           status: 'active',
           mfa_enabled: true,
           locale: 'en-SG',
@@ -465,7 +698,15 @@ export function createApiApp() {
         db.users.push(user);
       } else {
         user.name = displayName;
+        if (requestedRole && user.role !== 'platform_admin') {
+          user.role = requestedRole;
+        }
       }
+
+      const partner = ensurePartnerDirectoryRecord(db, user, {
+        specialty: typeof req.body?.specialty === 'string' ? req.body.specialty : undefined,
+        institutionName: typeof req.body?.institutionName === 'string' ? req.body.institutionName : undefined,
+      });
 
       const indId = `ind-${safeUid}`.slice(0, 128);
       let primaryInd = db.individuals.find((i) => i.user_id === user!.user_id || i.individual_id === indId);
@@ -515,7 +756,7 @@ export function createApiApp() {
 
       dbStore.appendAudit(user.name, user.role, 'GOOGLE_SIGN_IN', 'users', user.user_id, `Firebase Auth login (${email})`);
       dbStore.save();
-      res.json({ token, user: sanitizeUser(user), primaryIndividualId: primaryInd.individual_id });
+      res.json({ token, user: sanitizeUser(user), primaryIndividualId: primaryInd.individual_id, partner });
     } catch (err: unknown) {
       console.error('Google session verification error:', err);
       res.status(502).json({ error: 'Unable to verify Google Firebase session right now.' });
@@ -533,7 +774,43 @@ export function createApiApp() {
       health_skills,
       whatsapp_contacts,
       whatsapp_activities,
+      care_partners,
     } = req.body ?? {};
+
+    if (Array.isArray(care_partners)) {
+      for (const cp of care_partners as AssociatedPartner[]) {
+        if (!cp?.id || !cp?.name) continue;
+        if (cp.role === 'doctor' && !db.doctors.some((d) => d.doctor_id === cp.id || d.name.toLowerCase() === cp.name.toLowerCase())) {
+          db.doctors.unshift({
+            doctor_id: cp.id,
+            name: cp.name,
+            specialty: 'General Practice',
+            institution_id: 'inst-1',
+            institution_name: cp.institution_name || 'eRejuvinate Care Network',
+            care_options: ['specialist', 'online'],
+            fee_usd: 75,
+            waiting_days: 1,
+            distance_km: 3.0,
+            verification_status: cp.verification_status === 'verified' ? 'verified' : 'pending',
+            licence_number: `SMC-${cp.id.slice(-6).toUpperCase()}`,
+            next_slots: [],
+          });
+        } else if (
+          cp.role === 'institution_admin' &&
+          !db.institutions.some((i) => i.institution_id === cp.id || i.name.toLowerCase() === cp.institution_name.toLowerCase())
+        ) {
+          db.institutions.unshift({
+            institution_id: cp.id,
+            name: cp.institution_name || cp.name,
+            institution_type: 'public',
+            country_code: 'SG',
+            address: 'Registered Partner Healthcare Institution',
+            phone: '+65 6000 0000',
+            status: 'active',
+          });
+        }
+      }
+    }
 
     if (Array.isArray(individuals)) {
       for (const incomingInd of individuals) {
@@ -772,6 +1049,108 @@ export function createApiApp() {
     db.devices.splice(idx, 1);
     dbStore.save();
     res.json({ deleted: true });
+  });
+
+  app.post('/api/v1/app/devices/:deviceId/sync', requireAuth, (req: AuthedRequest, res) => {
+    const db = dbStore.getState();
+    const deviceId = String(req.params.deviceId || 'dev-band-self');
+    const device = db.devices.find((d) => d.device_id === deviceId);
+    const targetIndividualId = String(req.body?.individual_id || device?.individual_id || 'ind-self');
+
+    const individual = db.individuals.find((i) => i.individual_id === targetIndividualId);
+    if (!individual) {
+      res.status(404).json({ error: 'Individual not found' });
+      return;
+    }
+    if (!canAccessIndividual(req.session!, individual.individual_id)) {
+      res.status(403).json({ error: 'Access denied for this individual' });
+      return;
+    }
+
+    const syncedAt = new Date().toISOString();
+    const matchedDevice =
+      device || db.devices.find((d) => d.individual_id === individual.individual_id);
+    if (matchedDevice) {
+      matchedDevice.last_sync_at = syncedAt;
+      matchedDevice.status = 'connected';
+    }
+    individual.last_sync_at = syncedAt;
+
+    const latestByMetric = (metric: BiometricReading['metric']) =>
+      db.readings.find((r) => r.individual_id === individual.individual_id && r.metric === metric);
+
+    const hrBase = latestByMetric('heart_rate')?.value_numeric ?? 72;
+    const spo2Base = latestByMetric('spo2')?.value_numeric ?? 98;
+    const hrvBase = latestByMetric('hrv')?.value_numeric ?? 46;
+    const stepsBase = latestByMetric('steps')?.value_numeric ?? 6400;
+
+    const deviceLabel = matchedDevice?.model || 'eRejuvinate BioBand Pro';
+    const syncNotes = `Manual sync from ${deviceLabel}`.slice(0, 240);
+
+    const syncedSpecs: {
+      metric: BiometricReading['metric'];
+      value_numeric: number;
+      unit: string;
+    }[] = [
+      {
+        metric: 'heart_rate',
+        value_numeric: Math.max(54, Math.min(115, Math.round(hrBase + (Math.random() * 6 - 3)))),
+        unit: 'bpm',
+      },
+      {
+        metric: 'spo2',
+        value_numeric: Math.max(94, Math.min(100, Math.round(spo2Base + (Math.random() * 2 - 1)))),
+        unit: '%',
+      },
+      {
+        metric: 'hrv',
+        value_numeric: Math.max(25, Math.min(85, Math.round(hrvBase + (Math.random() * 6 - 3)))),
+        unit: 'ms',
+      },
+      {
+        metric: 'steps',
+        value_numeric: Math.min(25000, Math.round(stepsBase + 180 + Math.random() * 240)),
+        unit: 'steps',
+      },
+    ];
+
+    const createdReadings: BiometricReading[] = [];
+    let totalAlertsCreated = 0;
+
+    for (const spec of syncedSpecs) {
+      const reading: BiometricReading = {
+        reading_id: `rd-${crypto.randomUUID().slice(0, 8)}`,
+        device_id: matchedDevice?.device_id || deviceId,
+        individual_id: individual.individual_id,
+        metric: spec.metric,
+        value_numeric: spec.value_numeric,
+        unit: spec.unit,
+        recorded_at: syncedAt,
+        notes: syncNotes,
+      };
+      db.readings.unshift(reading);
+      const evalResult = dbStore.evaluateReadingForRisk(reading, individual);
+      totalAlertsCreated += evalResult.alertsCreated.length;
+      createdReadings.push(reading);
+    }
+
+    dbStore.appendAudit(
+      req.session!.name,
+      req.session!.role,
+      'MANUAL_WEARABLE_SYNC',
+      'devices',
+      matchedDevice?.device_id || deviceId,
+      `Synced ${createdReadings.length} biometric readings for ${individual.full_name}`
+    );
+    dbStore.save();
+
+    res.status(200).json({
+      device: matchedDevice,
+      syncedAt,
+      readings: createdReadings,
+      currentRisk: individual.current_risk,
+      alertsCreated: totalAlertsCreated,
+    });
   });
 
   // =========================================================================

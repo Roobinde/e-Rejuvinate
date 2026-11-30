@@ -2,6 +2,7 @@ import type {
   AICoachPlan,
   AlertItem,
   Appointment,
+  AssociatedPartner,
   AuditLogEntry,
   BiometricReading,
   ConsentRecord,
@@ -80,20 +81,34 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
   register: (payload: Record<string, unknown>) =>
-    request<{ token: string; user: UserAccount; individual: IndividualProfile }>('/api/v1/app/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    request<{ token: string; user: UserAccount; individual: IndividualProfile; partner?: AssociatedPartner }>(
+      '/api/v1/app/auth/register',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
   demoSession: (role: UserRole) =>
     request<{ token: string; user: UserAccount }>('/api/v1/app/auth/demo-session', {
       method: 'POST',
       body: JSON.stringify({ role }),
     }),
-  googleSession: (idToken: string) =>
-    request<{ token: string; user: UserAccount; primaryIndividualId: string }>('/api/v1/app/auth/google-session', {
-      method: 'POST',
-      body: JSON.stringify({ idToken }),
-    }),
+  googleSession: (
+    idToken: string,
+    role?: UserRole,
+    partnerMeta?: { specialty?: string; institutionName?: string }
+  ) =>
+    request<{ token: string; user: UserAccount; primaryIndividualId: string; partner?: AssociatedPartner }>(
+      '/api/v1/app/auth/google-session',
+      {
+        method: 'POST',
+        body: JSON.stringify({ idToken, role, ...partnerMeta }),
+      }
+    ),
+  getAssociatedPartners: () =>
+    request<{ doctors: AssociatedPartner[]; institution_admins: AssociatedPartner[]; total: number }>(
+      '/api/v1/public/partners'
+    ),
   hydrateFromFirestore: (payload: {
     individuals?: IndividualProfile[];
     readings?: BiometricReading[];
@@ -102,6 +117,7 @@ export const api = {
     health_skills?: UserHealthSkill[];
     whatsapp_contacts?: WhatsAppContact[];
     whatsapp_activities?: WhatsAppActivity[];
+    care_partners?: AssociatedPartner[];
   }) =>
     request<{ hydrated: boolean }>('/api/v1/app/sync/hydrate', {
       method: 'POST',
@@ -161,6 +177,23 @@ export const api = {
 
   removeDevice: (id: string) =>
     request<{ deleted: boolean }>(`/api/v1/app/devices/${id}`, { method: 'DELETE' }),
+
+  syncDeviceBiometrics: async (deviceId: string, individualId: string) => {
+    const res = await request<{
+      device?: WearableDevice;
+      syncedAt: string;
+      readings: BiometricReading[];
+      currentRisk: string;
+      alertsCreated: number;
+    }>(`/api/v1/app/devices/${encodeURIComponent(deviceId)}/sync`, {
+      method: 'POST',
+      body: JSON.stringify({ individual_id: individualId }),
+    });
+    if (auth.currentUser && Array.isArray(res.readings) && res.readings.length > 0) {
+      await Promise.all(res.readings.map((r) => persistReadingToFirestore(auth.currentUser!.uid, r)));
+    }
+    return res;
+  },
 
   // Dashboard & Biometric Readings
   getDashboard: (personId: string) =>

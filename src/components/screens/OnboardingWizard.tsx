@@ -1,6 +1,20 @@
-import React, { useState } from 'react';
-import { Bluetooth, CheckCircle2, ChevronLeft, ChevronRight, Eye, Home, LogOut, Shield, UserCheck } from 'lucide-react';
-import type { AgeGroup, BloodGroup, RhFactor, SpecialNeedCode, UserAccount } from '../../types/erejuvinate';
+import React, { useEffect, useState } from 'react';
+import {
+  Bluetooth,
+  Building2,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Home,
+  LogOut,
+  Shield,
+  Stethoscope,
+  User,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import type { AgeGroup, BloodGroup, RhFactor, SpecialNeedCode, UserAccount, UserRole } from '../../types/erejuvinate';
 import { AGE_GROUPS, BLOOD_GROUPS, COUNTRIES, SPECIAL_NEEDS } from '../../lib/constants';
 import { api, setSessionToken } from '../../lib/api';
 import { LogoMark } from '../common/BrandAndFeedback';
@@ -8,15 +22,42 @@ import { SeamlessWearableImage, WEARABLE_KITS, WearablePreviewModal } from '../c
 
 interface OnboardingWizardProps {
   currentUser?: UserAccount | null;
-  onComplete: (user: UserAccount) => void;
+  initialRole?: UserRole;
+  onComplete: (user: UserAccount, primaryIndividualId?: string) => void;
   onCancel: () => void;
   onLogoClick?: () => void;
   onLogout?: () => void;
   onToast: (text: string, tone?: 'success' | 'error' | 'info') => void;
 }
 
+type SignupRole = 'individual' | 'family' | 'doctor' | 'institution_admin';
+
+const SIGNUP_ROLES: {
+  role: SignupRole;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { role: 'individual', label: 'Individual', icon: User },
+  { role: 'family', label: 'Family Member', icon: Users },
+  { role: 'doctor', label: 'Doctor', icon: Stethoscope },
+  { role: 'institution_admin', label: 'Institute Admin', icon: Building2 },
+];
+
+const SPECIALTY_OPTIONS = [
+  'Cardiology',
+  'Endocrinology',
+  'Nephrology',
+  'Neurology',
+  'Obstetrics',
+  'General Practice',
+] as const;
+
+const toSignupRole = (role?: UserRole): SignupRole =>
+  role === 'family' || role === 'doctor' || role === 'institution_admin' ? role : 'individual';
+
 export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   currentUser,
+  initialRole,
   onComplete,
   onCancel,
   onLogoClick,
@@ -24,6 +65,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   onToast,
 }) => {
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [accountRole, setAccountRole] = useState<SignupRole>(toSignupRole(initialRole));
+  const [specialty, setSpecialty] = useState<(typeof SPECIALTY_OPTIONS)[number]>('General Practice');
+  const [institutionName, setInstitutionName] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('+65 9100 0000');
@@ -49,7 +93,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const needsGuardian = ageGroup === '5-12' || ageGroup === '13-19';
+  const needsGuardian = accountRole === 'individual' && (ageGroup === '5-12' || ageGroup === '13-19');
+
+  useEffect(() => {
+    setAccountRole(toSignupRole(initialRole));
+  }, [initialRole]);
 
   const toggleCondition = (code: SpecialNeedCode) => {
     setConditions((prev) => (prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]));
@@ -68,6 +116,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     if (step === 1) {
       if (!name.trim() || !email.trim() || password.length < 6) {
         setError('Please enter your full name, valid email, and a password of at least 6 characters.');
+        return false;
+      }
+      if ((accountRole === 'doctor' || accountRole === 'institution_admin') && institutionName.trim().length < 2) {
+        setError('Please enter your clinic, hospital, or medical institute name.');
         return false;
       }
     }
@@ -99,6 +151,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         email: email.trim(),
         phone,
         password,
+        role: accountRole,
+        specialty: accountRole === 'doctor' ? specialty : undefined,
+        institutionName:
+          accountRole === 'doctor' || accountRole === 'institution_admin'
+            ? institutionName.trim()
+            : undefined,
         ageGroup,
         bloodGroup,
         rh,
@@ -117,8 +175,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
       if (deviceStatus === 'paired') {
         await api.pairDevice(res.individual.individual_id, deviceModel).catch(() => {});
       }
-      onToast('Welcome to eRejuvinate! Your baseline health profile is active.', 'success');
-      onComplete(res.user);
+      onToast(
+        accountRole === 'doctor' || accountRole === 'institution_admin'
+          ? `Welcome to eRejuvinate! You are now listed in the ${accountRole === 'doctor' ? 'Associated Doctors' : 'Institute Admins'} directory.`
+          : 'Welcome to eRejuvinate! Your baseline health profile is active.',
+        'success'
+      );
+      onComplete(res.user, res.individual.individual_id);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Registration failed');
     } finally {
@@ -184,16 +247,48 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             <div className="space-y-4">
               <h1 className="font-display text-2xl font-bold">Create your eRejuvinate Account</h1>
               <p className="text-sm text-[#48657E] dark:text-[#95B3CC]">
-                Localised units and care costs automatically adapt to your country and currency.
+                Choose your account role. Doctors and Institute Admins automatically appear in the associated care directory upon sign-up.
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+
+              <div>
+                <label className="block text-xs font-semibold mb-2">Account Role *</label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {SIGNUP_ROLES.map((item) => {
+                    const RoleIcon = item.icon;
+                    const active = accountRole === item.role;
+                    return (
+                      <button
+                        key={item.role}
+                        type="button"
+                        onClick={() => setAccountRole(item.role)}
+                        className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold border transition-colors inline-flex items-center justify-center gap-1.5 ${
+                          active
+                            ? 'bg-[#0077b6] border-[#0077b6] text-white'
+                            : 'bg-[#F4F9FB] dark:bg-[#0B192C] border-[#D8E7F0] dark:border-[#243E66] text-[#0F2940] dark:text-[#C6DDF0] hover:border-[#00bbf9]'
+                        }`}
+                      >
+                        <RoleIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                 <div>
                   <label className="block text-xs font-semibold mb-1">Full Name *</label>
                   <input
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g., Clara Tan"
+                    placeholder={
+                      accountRole === 'doctor'
+                        ? 'e.g., Dr. Elena Tan'
+                        : accountRole === 'institution_admin'
+                        ? 'e.g., Alex Koh (Clinic Ops)'
+                        : 'e.g., Clara Tan'
+                    }
                     className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D8E7F0] dark:border-[#243E66] bg-[#F4F9FB] dark:bg-[#0B192C] text-sm"
                   />
                 </div>
@@ -207,6 +302,36 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D8E7F0] dark:border-[#243E66] bg-[#F4F9FB] dark:bg-[#0B192C] text-sm"
                   />
                 </div>
+                {(accountRole === 'doctor' || accountRole === 'institution_admin') && (
+                  <div className={accountRole === 'institution_admin' ? 'sm:col-span-2' : ''}>
+                    <label className="block text-xs font-semibold mb-1">
+                      {accountRole === 'doctor' ? 'Affiliated Clinic / Hospital *' : 'Hospital / Medical Institute Name *'}
+                    </label>
+                    <input
+                      type="text"
+                      value={institutionName}
+                      onChange={(e) => setInstitutionName(e.target.value)}
+                      placeholder="e.g., Mount Elizabeth Heart Centre"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D8E7F0] dark:border-[#243E66] bg-[#F4F9FB] dark:bg-[#0B192C] text-sm"
+                    />
+                  </div>
+                )}
+                {accountRole === 'doctor' && (
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Medical Specialty</label>
+                    <select
+                      value={specialty}
+                      onChange={(e) => setSpecialty(e.target.value as (typeof SPECIALTY_OPTIONS)[number])}
+                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D8E7F0] dark:border-[#243E66] bg-[#F4F9FB] dark:bg-[#0B192C] text-sm"
+                    >
+                      {SPECIALTY_OPTIONS.map((sp) => (
+                        <option key={sp} value={sp}>
+                          {sp}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-semibold mb-1">Phone Number</label>
                   <input

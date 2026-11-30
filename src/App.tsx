@@ -37,7 +37,11 @@ import type {
 } from './types/erejuvinate';
 import { api, getSessionToken, setSessionToken } from './lib/api';
 import { isGoogleSignInActive, onFirebaseAuthChange, signOutGoogleDrive } from './lib/googleAuth';
-import { loadSubcollectionsFromFirestore, syncFirebaseUserAndIndividuals } from './lib/firestoreStore';
+import {
+  loadCarePartnersFromFirestore,
+  loadSubcollectionsFromFirestore,
+  syncFirebaseUserAndIndividuals,
+} from './lib/firestoreStore';
 import { LogoMark, ToastContainer, type ToastMessage } from './components/common/BrandAndFeedback';
 import { SplashIntro } from './components/screens/SplashIntro';
 import { HomeScreen } from './components/screens/HomeScreen';
@@ -157,8 +161,11 @@ export default function App() {
         setSessionToken(res.token);
         const individuals = await syncFirebaseUserAndIndividuals(fbUser, res.user.name);
         const primaryId = individuals[0]?.individual_id || res.primaryIndividualId;
-        const subs = await loadSubcollectionsFromFirestore(fbUser.uid, primaryId);
-        await api.hydrateFromFirestore({ individuals, ...subs });
+        const [subs, carePartners] = await Promise.all([
+          loadSubcollectionsFromFirestore(fbUser.uid, primaryId),
+          loadCarePartnersFromFirestore(fbUser.uid).catch(() => []),
+        ]);
+        await api.hydrateFromFirestore({ individuals, ...subs, care_partners: carePartners });
         if (!active) return;
         setCurrentUser(res.user);
         await loadFamilyAndDashboard(primaryId);
@@ -275,7 +282,10 @@ export default function App() {
             if (role) setPreferredLoginRole(role);
             setStage('auth');
           }}
-          onStartOnboarding={() => setStage('onboarding')}
+          onStartOnboarding={(role) => {
+            if (role) setPreferredLoginRole(role);
+            setStage('onboarding');
+          }}
           onEnterWorkspace={() => {
             if (currentUser) {
               setStage('app');
@@ -310,7 +320,10 @@ export default function App() {
           currentUser={currentUser}
           initialRole={preferredLoginRole}
           onSignedIn={handleSignedIn}
-          onStartOnboarding={() => setStage('onboarding')}
+          onStartOnboarding={(role) => {
+            if (role) setPreferredLoginRole(role);
+            setStage('onboarding');
+          }}
           onReplayIntro={() => setStage('splash')}
           onOpenAIAssistance={handleOpenAIAssistance}
           onLogoClick={handleLogoClick}
@@ -337,7 +350,8 @@ export default function App() {
       <>
         <OnboardingWizard
           currentUser={currentUser}
-          onComplete={handleSignedIn}
+          initialRole={preferredLoginRole}
+          onComplete={(user, primaryIndividualId) => handleSignedIn(user, false, undefined, primaryIndividualId)}
           onCancel={() => setStage('home')}
           onLogoClick={handleLogoClick}
           onLogout={handleSignOut}

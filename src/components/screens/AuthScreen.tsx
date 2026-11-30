@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
   BellRing,
   Building2,
+  ChevronDown,
+  ChevronUp,
   Eye,
   HelpCircle,
   Home,
@@ -13,13 +15,19 @@ import {
   Sparkles,
   Stethoscope,
   User,
+  UserPlus,
   Users,
   Watch,
 } from 'lucide-react';
-import type { UserAccount, UserRole } from '../../types/erejuvinate';
+import type { AssociatedPartner, UserAccount, UserRole } from '../../types/erejuvinate';
 import { api, setSessionToken } from '../../lib/api';
 import { setManualGoogleAuthInProgress, signInWithGoogleAccount } from '../../lib/googleAuth';
-import { loadSubcollectionsFromFirestore, syncFirebaseUserAndIndividuals } from '../../lib/firestoreStore';
+import {
+  loadCarePartnersFromFirestore,
+  loadSubcollectionsFromFirestore,
+  persistCarePartnerToFirestore,
+  syncFirebaseUserAndIndividuals,
+} from '../../lib/firestoreStore';
 import { LogoMark } from '../common/BrandAndFeedback';
 import { HelpAndContactModal, type SupportModalMode } from '../common/HelpAndContactModal';
 import { SeamlessWearableImage, WEARABLE_KITS, WearablePreviewModal } from '../common/WearablePreviewModal';
@@ -28,7 +36,7 @@ interface AuthScreenProps {
   currentUser?: UserAccount | null;
   initialRole?: UserRole;
   onSignedIn: (user: UserAccount, driveConnected?: boolean, driveEmail?: string, preferredPersonId?: string) => void;
-  onStartOnboarding: () => void;
+  onStartOnboarding: (role?: UserRole) => void;
   onReplayIntro: () => void;
   onOpenAIAssistance: () => void;
   onLogoClick: () => void;
@@ -73,6 +81,30 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [error, setError] = useState('');
   const [supportModal, setSupportModal] = useState<SupportModalMode>(null);
   const [wearablePreviewId, setWearablePreviewId] = useState<'active' | 'senior' | null>(null);
+  const [partners, setPartners] = useState<{
+    doctors: AssociatedPartner[];
+    institution_admins: AssociatedPartner[];
+    total: number;
+  }>({ doctors: [], institution_admins: [], total: 0 });
+  const [showPartnersList, setShowPartnersList] = useState<boolean>(
+    initialRole === 'doctor' || initialRole === 'institution_admin'
+  );
+  const [partnerFilter, setPartnerFilter] = useState<'all' | 'doctor' | 'institution_admin'>(
+    initialRole === 'institution_admin' ? 'institution_admin' : initialRole === 'doctor' ? 'doctor' : 'all'
+  );
+
+  const fetchPartners = useCallback(async () => {
+    try {
+      const data = await api.getAssociatedPartners();
+      setPartners(data);
+    } catch {
+      // Keep UI functional even if offline
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchPartners();
+  }, [fetchPartners]);
 
   useEffect(() => {
     const matched = ROLE_OPTIONS.find((r) => r.role === initialRole);
@@ -80,12 +112,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setSelectedRole(matched.role);
       setEmail(matched.emailHint);
     }
+    if (initialRole === 'doctor' || initialRole === 'institution_admin') {
+      setShowPartnersList(true);
+      setPartnerFilter(initialRole);
+    }
   }, [initialRole]);
 
   const handleRolePick = (role: UserRole, emailHint: string) => {
     setSelectedRole(role);
     setEmail(emailHint);
     setError('');
+    if (role === 'doctor' || role === 'institution_admin') {
+      setShowPartnersList(true);
+      setPartnerFilter(role);
+    }
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -125,13 +165,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setError('');
     try {
       const { user: fbUser, idToken } = await signInWithGoogleAccount();
-      const res = await api.googleSession(idToken);
+      const signupRole = selectedRole !== 'platform_admin' ? selectedRole : undefined;
+      const res = await api.googleSession(idToken, signupRole);
       setSessionToken(res.token);
+
+      if (res.partner) {
+        await persistCarePartnerToFirestore(fbUser.uid, res.partner).catch(() => {});
+        void fetchPartners();
+      }
 
       const individuals = await syncFirebaseUserAndIndividuals(fbUser, res.user.name);
       const primaryId = individuals[0]?.individual_id || res.primaryIndividualId;
-      const subs = await loadSubcollectionsFromFirestore(fbUser.uid, primaryId);
-      await api.hydrateFromFirestore({ individuals, ...subs });
+      const [subs, carePartners] = await Promise.all([
+        loadSubcollectionsFromFirestore(fbUser.uid, primaryId),
+        loadCarePartnersFromFirestore(fbUser.uid).catch(() => []),
+      ]);
+      await api.hydrateFromFirestore({ individuals, ...subs, care_partners: carePartners });
 
       onToast(`Signed in with Google (${fbUser.email || res.user.name})`, 'success');
       onSignedIn(res.user, false, fbUser.email || undefined, primaryId);
@@ -223,7 +272,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             )}
             <button
               type="button"
-              onClick={onStartOnboarding}
+              onClick={() => onStartOnboarding(selectedRole)}
               className="min-h-[40px] lg:min-h-[44px] px-3.5 lg:px-5 py-2 rounded-xl bg-[#ff8800] hover:bg-[#e57a00] text-[#140B00] font-bold text-xs lg:text-sm transition-colors whitespace-nowrap shrink-0"
             >
               Create Account
@@ -260,7 +309,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={onStartOnboarding}
+                  onClick={() => onStartOnboarding(selectedRole)}
                   className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#ff8800] hover:bg-[#e57a00] text-[#140B00] font-bold text-sm inline-flex items-center gap-2 whitespace-nowrap shrink-0"
                 >
                   <span>Start 4-Step Onboarding</span>
@@ -407,14 +456,138 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </p>
               )}
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full min-h-[46px] rounded-xl bg-[#0077b6] hover:bg-[#005f92] text-white font-semibold text-sm transition-colors disabled:opacity-60"
-              >
-                {loading ? 'Signing in...' : 'Sign In'}
-              </button>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="flex-1 min-h-[46px] rounded-xl bg-[#0077b6] hover:bg-[#005f92] text-white font-semibold text-sm transition-colors disabled:opacity-60"
+                >
+                  {loading ? 'Signing in...' : 'Sign In'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPartnersList((v) => !v)}
+                  className={`min-h-[46px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                    showPartnersList
+                      ? 'bg-[#EAF5FA] dark:bg-[#172C4E] border-[#0077b6] dark:border-[#00f5d4] text-[#0077b6] dark:text-[#00f5d4]'
+                      : 'bg-[#F4F9FB] dark:bg-[#0B192C] border-[#D8E7F0] dark:border-[#243E66] text-[#0F2940] dark:text-[#C6DDF0] hover:border-[#00bbf9]'
+                  }`}
+                >
+                  <Stethoscope className="w-3.5 h-3.5 shrink-0" />
+                  <span>Doctors &amp; Admins ({partners.total})</span>
+                  {showPartnersList ? (
+                    <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                </button>
+              </div>
             </form>
+
+            {showPartnersList && (
+              <div className="mt-4 rounded-2xl border border-[#D8E7F0] dark:border-[#243E66] bg-[#F7FBFD] dark:bg-[#0B192C] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-[#0F2940] dark:text-[#E6F1F8]">
+                      Associated Doctors &amp; Institute Admins
+                    </h3>
+                    <p className="text-[11px] text-[#48657E] dark:text-[#95B3CC]">
+                      Updates automatically with every Doctor or Institute Admin sign-up
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {(['all', 'doctor', 'institution_admin'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setPartnerFilter(tab)}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                          partnerFilter === tab
+                            ? 'bg-[#0077b6] text-white'
+                            : 'bg-white dark:bg-[#162B4D] text-[#48657E] dark:text-[#95B3CC] border border-[#D8E7F0] dark:border-[#243E66]'
+                        }`}
+                      >
+                        {tab === 'all'
+                          ? `All (${partners.total})`
+                          : tab === 'doctor'
+                          ? `Doctors (${partners.doctors.length})`
+                          : `Admins (${partners.institution_admins.length})`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
+                  {[
+                    ...(partnerFilter === 'institution_admin' ? [] : partners.doctors),
+                    ...(partnerFilter === 'doctor' ? [] : partners.institution_admins),
+                  ].map((partner) => {
+                    const isDoctor = partner.role === 'doctor';
+                    return (
+                      <div
+                        key={`${partner.role}-${partner.id}`}
+                        onClick={() => {
+                          if (partner.email_hint) {
+                            setSelectedRole(partner.role);
+                            setEmail(partner.email_hint);
+                            onToast(`Selected ${partner.name} for sign-in`, 'info');
+                          }
+                        }}
+                        className={`p-2.5 rounded-xl bg-white dark:bg-[#112240] border border-[#E2EEF4] dark:border-[#1F375C] flex items-center justify-between gap-2 ${
+                          partner.email_hint ? 'cursor-pointer hover:border-[#00bbf9]' : ''
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                              isDoctor
+                                ? 'bg-[#FFF4E5] dark:bg-[#2F2110] text-[#B45309] dark:text-[#FFC078]'
+                                : 'bg-[#F0ECFF] dark:bg-[#241B4A] text-[#5B3CC4] dark:text-[#B9A7FF]'
+                            }`}
+                          >
+                            {isDoctor ? <Stethoscope className="w-4 h-4" /> : <Building2 className="w-4 h-4" />}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold truncate">{partner.name}</p>
+                            <p className="text-[11px] text-[#48657E] dark:text-[#95B3CC] truncate">
+                              {partner.specialty_or_department} · {partner.institution_name}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${
+                            partner.verification_status === 'verified' || partner.verification_status === 'active'
+                              ? 'bg-[#EAFBF1] dark:bg-[#0F2D27] text-[#11643A] dark:text-[#80ed99]'
+                              : 'bg-[#FFF8EB] dark:bg-[#2F2411] text-[#9A5B00] dark:text-[#FFD080]'
+                          }`}
+                        >
+                          {partner.verification_status}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onStartOnboarding('doctor')}
+                    className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-[#D8E7F0] dark:border-[#243E66] bg-white dark:bg-[#112240] hover:border-[#00bbf9] text-[11px] font-semibold text-[#0077b6] dark:text-[#00f5d4] inline-flex items-center justify-center gap-1"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Sign up Doctor</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onStartOnboarding('institution_admin')}
+                    className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-[#D8E7F0] dark:border-[#243E66] bg-white dark:bg-[#112240] hover:border-[#00bbf9] text-[11px] font-semibold text-[#5B3CC4] dark:text-[#B9A7FF] inline-flex items-center justify-center gap-1"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Sign up Institute Admin</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="my-4 flex items-center gap-3 text-xs text-[#48657E] dark:text-[#95B3CC]">
               <div className="h-px flex-1 bg-[#D8E7F0] dark:bg-[#1F375C]" />
@@ -553,7 +726,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={onStartOnboarding}
+                    onClick={() => onStartOnboarding(selectedRole)}
                     className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#ff8800] hover:bg-[#e57a00] text-[#140B00] font-bold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap"
                   >
                     <span>Order &amp; Set Up</span>

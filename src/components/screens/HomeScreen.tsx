@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   BellRing,
@@ -18,8 +18,10 @@ import {
   UserPlus,
   Users,
   Watch,
+  X,
 } from 'lucide-react';
-import type { UserAccount, UserRole } from '../../types/erejuvinate';
+import type { AssociatedPartner, UserAccount, UserRole } from '../../types/erejuvinate';
+import { api } from '../../lib/api';
 import { LogoMark } from '../common/BrandAndFeedback';
 import { HelpAndContactModal, type SupportModalMode } from '../common/HelpAndContactModal';
 import { SeamlessWearableImage, WEARABLE_KITS, WearablePreviewModal } from '../common/WearablePreviewModal';
@@ -28,7 +30,7 @@ interface HomeScreenProps {
   currentUser: UserAccount | null;
   onLogoClick: () => void;
   onGoToLogin: (preferredRole?: UserRole) => void;
-  onStartOnboarding: () => void;
+  onStartOnboarding: (role?: UserRole) => void;
   onEnterWorkspace: () => void;
   onLogout: () => void;
   onReplayIntro: () => void;
@@ -95,6 +97,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 }) => {
   const [supportModal, setSupportModal] = useState<SupportModalMode>(null);
   const [wearablePreviewId, setWearablePreviewId] = useState<'active' | 'senior' | null>(null);
+  const [partners, setPartners] = useState<{
+    doctors: AssociatedPartner[];
+    institution_admins: AssociatedPartner[];
+    total: number;
+  }>({ doctors: [], institution_admins: [], total: 0 });
+  const [directoryModalTab, setDirectoryModalTab] = useState<'doctor' | 'institution_admin' | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getAssociatedPartners()
+      .then((data) => {
+        if (active) setPartners(data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [currentUser]);
 
   return (
     <div className="min-h-screen bg-dawn-atmosphere text-[#0F2940] dark:text-[#E6F1F8] flex flex-col">
@@ -186,7 +207,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={onStartOnboarding}
+                  onClick={() => onStartOnboarding()}
                   className="min-h-[40px] lg:min-h-[44px] px-3.5 lg:px-5 py-2 rounded-xl bg-[#ff8800] hover:bg-[#e57a00] text-[#140B00] font-bold text-xs lg:text-sm inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <UserPlus className="w-4 h-4" />
@@ -262,7 +283,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={onStartOnboarding}
+                    onClick={() => onStartOnboarding()}
                     className="min-h-[46px] px-6 py-2.5 rounded-xl bg-[#ff8800] hover:bg-[#e57a00] text-[#140B00] font-bold text-sm inline-flex items-center gap-2 whitespace-nowrap"
                   >
                     <span>Start Free Onboarding</span>
@@ -356,30 +377,89 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {ROLE_CARDS.map((card) => {
               const Icon = card.icon;
+              const isPartnerRole = card.role === 'doctor' || card.role === 'institution_admin';
+              const rolePartners =
+                card.role === 'doctor'
+                  ? partners.doctors
+                  : card.role === 'institution_admin'
+                  ? partners.institution_admins
+                  : [];
+
               return (
                 <div
                   key={card.role}
                   className="rounded-2xl bg-white dark:bg-[#112240] border border-[#D8E7F0] dark:border-[#1F375C] p-5 shadow-sm flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-2.5">
-                    <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${card.accentClass}`}>
-                      <Icon className="w-5 h-5" />
+                    <div className="flex items-start justify-between gap-2">
+                      <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${card.accentClass}`}>
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      {isPartnerRole && (
+                        <span className="px-2 py-1 rounded-lg bg-[#F4F9FB] dark:bg-[#172C4E] border border-[#D8E7F0] dark:border-[#243E66] text-[11px] font-bold text-[#0077b6] dark:text-[#00f5d4]">
+                          {rolePartners.length} associated
+                        </span>
+                      )}
                     </div>
                     <div>
                       <h3 className="font-display text-base font-bold">{card.title}</h3>
                       <p className="text-xs font-semibold text-[#0077b6] dark:text-[#00f5d4]">{card.subtitle}</p>
                     </div>
                     <p className="text-xs text-[#48657E] dark:text-[#95B3CC] leading-relaxed">{card.description}</p>
+
+                    {isPartnerRole && rolePartners.length > 0 && (
+                      <div className="pt-1 space-y-1.5">
+                        <p className="text-[11px] font-bold text-[#34516A] dark:text-[#A9C4DA]">
+                          Associated {card.title}
+                        </p>
+                        <ul className="space-y-1">
+                          {rolePartners.slice(0, 3).map((p) => (
+                            <li
+                              key={`${p.role}-${p.id}`}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#F4F9FB] dark:bg-[#0B192C] border border-[#E2EEF4] dark:border-[#1F375C] text-[11px] flex items-center justify-between gap-2"
+                            >
+                              <span className="font-semibold truncate">{p.name}</span>
+                              <span className="text-[10px] text-[#48657E] dark:text-[#95B3CC] truncate max-w-[110px]">
+                                {p.institution_name}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => (currentUser ? onEnterWorkspace() : onGoToLogin(card.role))}
-                    className="min-h-[40px] w-full px-3.5 py-2 rounded-xl bg-[#F4F9FB] dark:bg-[#172C4E] hover:bg-[#EAF5FA] dark:hover:bg-[#1E3760] border border-[#D8E7F0] dark:border-[#243E66] text-xs font-semibold text-[#0F2940] dark:text-[#E6F1F8] inline-flex items-center justify-center gap-1.5"
-                  >
-                    <span>{currentUser ? 'Open Workspace' : `Sign in as ${card.title}`}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
+                  {isPartnerRole ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => (currentUser ? onEnterWorkspace() : onGoToLogin(card.role))}
+                        className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-[#F4F9FB] dark:bg-[#172C4E] hover:bg-[#EAF5FA] dark:hover:bg-[#1E3760] border border-[#D8E7F0] dark:border-[#243E66] text-xs font-semibold text-[#0F2940] dark:text-[#E6F1F8] inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                      >
+                        <span>{currentUser ? 'Workspace' : `Sign in`}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDirectoryModalTab(card.role === 'institution_admin' ? 'institution_admin' : 'doctor')
+                        }
+                        className="min-h-[40px] px-3 py-2 rounded-xl bg-[#0077b6]/10 dark:bg-[#00f5d4]/10 hover:bg-[#0077b6]/20 border border-[#0077b6]/30 dark:border-[#00f5d4]/30 text-xs font-semibold text-[#0077b6] dark:text-[#00f5d4] inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                      >
+                        <Users className="w-3.5 h-3.5" />
+                        <span>List ({rolePartners.length})</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => (currentUser ? onEnterWorkspace() : onGoToLogin(card.role))}
+                      className="min-h-[40px] w-full px-3.5 py-2 rounded-xl bg-[#F4F9FB] dark:bg-[#172C4E] hover:bg-[#EAF5FA] dark:hover:bg-[#1E3760] border border-[#D8E7F0] dark:border-[#243E66] text-xs font-semibold text-[#0F2940] dark:text-[#E6F1F8] inline-flex items-center justify-center gap-1.5"
+                    >
+                      <span>{currentUser ? 'Open Workspace' : `Sign in as ${card.title}`}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -499,6 +579,133 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onToast(`${kit.modelName} (${size}) reserved.`, 'success');
         }}
       />
+
+      {directoryModalTab !== null && (
+        <div
+          className="fixed inset-0 z-50 bg-[#071322]/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setDirectoryModalTab(null)}
+        >
+          <div
+            className="w-full max-w-2xl rounded-3xl bg-white dark:bg-[#112240] border border-[#D8E7F0] dark:border-[#1F375C] p-6 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[#E2EEF4] dark:border-[#1F375C] pb-4">
+              <div>
+                <h3 className="font-display text-lg font-bold">
+                  Associated Doctors &amp; Institute Admins ({partners.total})
+                </h3>
+                <p className="text-xs text-[#48657E] dark:text-[#95B3CC] mt-0.5">
+                  Verified clinicians and hospital operations leads. New Doctor and Institute Admin sign-ups appear here automatically.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDirectoryModalTab(null)}
+                aria-label="Close directory"
+                className="min-h-[38px] min-w-[38px] rounded-xl border border-[#D8E7F0] dark:border-[#243E66] flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setDirectoryModalTab('doctor')}
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border ${
+                  directoryModalTab === 'doctor'
+                    ? 'bg-[#0077b6] border-[#0077b6] text-white'
+                    : 'bg-[#F4F9FB] dark:bg-[#0B192C] border-[#D8E7F0] dark:border-[#243E66]'
+                }`}
+              >
+                <Stethoscope className="w-3.5 h-3.5" />
+                <span>Doctors ({partners.doctors.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirectoryModalTab('institution_admin')}
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border ${
+                  directoryModalTab === 'institution_admin'
+                    ? 'bg-[#0077b6] border-[#0077b6] text-white'
+                    : 'bg-[#F4F9FB] dark:bg-[#0B192C] border-[#D8E7F0] dark:border-[#243E66]'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Institute Admins ({partners.institution_admins.length})</span>
+              </button>
+            </div>
+
+            <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+              {(directoryModalTab === 'doctor' ? partners.doctors : partners.institution_admins).map((partner) => (
+                <div
+                  key={`${partner.role}-${partner.id}`}
+                  className="p-3 rounded-xl bg-[#F4F9FB] dark:bg-[#0B192C] border border-[#E2EEF4] dark:border-[#1F375C] flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold truncate">{partner.name}</p>
+                    <p className="text-xs text-[#48657E] dark:text-[#95B3CC] truncate">
+                      {partner.specialty_or_department} · {partner.institution_name}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                        partner.verification_status === 'verified' || partner.verification_status === 'active'
+                          ? 'bg-[#EAFBF1] dark:bg-[#0F2D27] text-[#11643A] dark:text-[#80ed99]'
+                          : 'bg-[#FFF8EB] dark:bg-[#2F2411] text-[#9A5B00] dark:text-[#FFD080]'
+                      }`}
+                    >
+                      {partner.verification_status}
+                    </span>
+                    {!currentUser && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDirectoryModalTab(null);
+                          onGoToLogin(partner.role);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[#0077b6] text-white text-[11px] font-semibold"
+                      >
+                        Sign in
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-3 border-t border-[#E2EEF4] dark:border-[#1F375C] flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-[#48657E] dark:text-[#95B3CC]">
+                Are you a clinician or hospital coordinator?
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDirectoryModalTab(null);
+                    onStartOnboarding('doctor');
+                  }}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#ff8800] hover:bg-[#e57a00] text-[#140B00] text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Register Doctor</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDirectoryModalTab(null);
+                    onStartOnboarding('institution_admin');
+                  }}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-[#D8E7F0] dark:border-[#243E66] bg-[#F4F9FB] dark:bg-[#172C4E] text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Register Institute Admin</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

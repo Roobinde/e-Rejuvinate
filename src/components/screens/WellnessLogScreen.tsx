@@ -8,9 +8,11 @@ import {
   Info,
   Pill,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   Utensils,
+  Watch,
   X,
 } from 'lucide-react';
 import type {
@@ -58,6 +60,7 @@ export const WellnessLogScreen: React.FC<WellnessLogScreenProps> = ({
   const [valSecondary, setValSecondary] = useState('82');
   const [readingNotes, setReadingNotes] = useState('');
   const [submittingVital, setSubmittingVital] = useState(false);
+  const [syncingWearable, setSyncingWearable] = useState(false);
 
   // Diet Form
   const [dietDate, setDietDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -155,6 +158,24 @@ export const WellnessLogScreen: React.FC<WellnessLogScreenProps> = ({
       onToast(err instanceof Error ? err.message : 'Failed to log reading', 'error');
     } finally {
       setSubmittingVital(false);
+    }
+  };
+
+  const handleWearableSync = async () => {
+    setSyncingWearable(true);
+    try {
+      const res = await api.syncDeviceBiometrics(activeDevice.device_id, person.individual_id);
+      await onRefresh();
+      const count = res.readings?.length || 0;
+      if (res.currentRisk === 'HIGH') {
+        onToast(`Synced ${count} wearable readings. High-risk alert triggered.`, 'error');
+      } else {
+        onToast(`Synced ${count} wearable biometric readings (${res.currentRisk}).`, 'success');
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to synchronize wearable data', 'error');
+    } finally {
+      setSyncingWearable(false);
     }
   };
 
@@ -455,9 +476,29 @@ export const WellnessLogScreen: React.FC<WellnessLogScreenProps> = ({
           </form>
 
           <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#112240] border border-[#E2EEF4] dark:border-[#1F375C] p-6 shadow-sm">
-            <h3 className="font-display text-base font-bold text-[#0F2940] dark:text-[#E6F1F8] mb-4">
-              Recent Logged Readings ({readings.length})
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <h3 className="font-display text-base font-bold text-[#0F2940] dark:text-[#E6F1F8]">
+                  Recent Logged Readings ({readings.length})
+                </h3>
+                <p className="text-xs text-[#48657E] dark:text-[#95B3CC] inline-flex items-center gap-1.5 mt-0.5">
+                  <Watch className="w-3.5 h-3.5 text-[#0077b6] dark:text-[#00f5d4]" />
+                  <span>
+                    {'model' in activeDevice && activeDevice.model ? activeDevice.model : 'Connected Wearable'} · Last sync{' '}
+                    {new Date(person.last_sync_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleWearableSync}
+                disabled={syncingWearable}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#0077b6] hover:bg-[#005f92] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className={`w-4 h-4 ${syncingWearable ? 'animate-spin' : ''}`} />
+                <span>{syncingWearable ? 'Syncing Wearable...' : 'Sync Wearable Data'}</span>
+              </button>
+            </div>
             <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
               {readings.slice(0, 12).map((r) => (
                 <div

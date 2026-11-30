@@ -242,6 +242,29 @@ service cloud.firestore {
       data.createdAt is timestamp;
     }
 
+    function isValidCarePartner(data, partnerId) {
+      return data.keys().hasAll([
+        'partnerId', 'ownerUid', 'partnerRole', 'displayName',
+        'specialtyOrDepartment', 'institutionName', 'countryCode',
+        'verificationStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'partnerId', 'ownerUid', 'partnerRole', 'displayName',
+        'specialtyOrDepartment', 'institutionName', 'countryCode',
+        'verificationStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.partnerId) && data.partnerId == partnerId &&
+      isValidId(data.ownerUid) &&
+      data.partnerRole in ['doctor', 'institution_admin'] &&
+      data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80 &&
+      data.specialtyOrDepartment is string && data.specialtyOrDepartment.size() >= 2 && data.specialtyOrDepartment.size() <= 80 &&
+      data.institutionName is string && data.institutionName.size() >= 2 && data.institutionName.size() <= 120 &&
+      data.countryCode in ['SG', 'US', 'GB', 'IN', 'AU'] &&
+      data.verificationStatus in ['verified', 'pending', 'active'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     // 4. Connection Health Check Document
     match /test/connection {
       allow get: if true;
@@ -441,6 +464,43 @@ service cloud.firestore {
           incoming().createdAt == request.time &&
           (isIndividualOwner(individualId) || isAdmin());
       }
+    }
+
+    // 8. Associated Care Partners (Doctors & Institute Admins, non-PII)
+    match /carePartners/{partnerId} {
+      allow get: if isValidId(partnerId) && (
+        (isVerifiedUser() && existing().ownerUid == request.auth.uid) || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().ownerUid == request.auth.uid || request.auth.token.email == 'dayrana007@gmail.com'
+      );
+      allow create: if isValidId(partnerId) &&
+        isVerifiedUser() &&
+        isValidCarePartner(incoming(), partnerId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().verificationStatus == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(partnerId) &&
+        isVerifiedUser() &&
+        isValidCarePartner(incoming(), partnerId) &&
+        incoming().partnerId == existing().partnerId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().partnerRole == existing().partnerRole &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().ownerUid == request.auth.uid &&
+            incoming().verificationStatus == existing().verificationStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'specialtyOrDepartment', 'institutionName', 'countryCode', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(partnerId) && (
+        (isVerifiedUser() && existing().ownerUid == request.auth.uid) || isAdmin()
+      );
     }
   }
 }

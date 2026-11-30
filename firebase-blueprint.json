@@ -593,6 +593,72 @@
         }
       },
       "required": ["uid", "createdAt"]
+    },
+    "CarePartner": {
+      "title": "CarePartner",
+      "description": "Non-PII associated Doctor or Institute Admin directory record.",
+      "type": "object",
+      "properties": {
+        "partnerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "partnerRole": {
+          "type": "string",
+          "enum": ["doctor", "institution_admin"]
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "specialtyOrDepartment": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "institutionName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "countryCode": {
+          "type": "string",
+          "enum": ["SG", "US", "GB", "IN", "AU"]
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["verified", "pending", "active"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "partnerId",
+        "ownerUid",
+        "partnerRole",
+        "displayName",
+        "specialtyOrDepartment",
+        "institutionName",
+        "countryCode",
+        "verificationStatus",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -635,6 +701,10 @@
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminMarker" },
       "description": "Protected platform admin registry."
+    },
+    "/carePartners/{partnerId}": {
+      "schema": { "$ref": "#/entities/CarePartner" },
+      "description": "Non-PII associated Doctor and Institute Admin directory records."
     }
   }
 }

@@ -12,6 +12,7 @@ import {
   where,
 } from 'firebase/firestore';
 import type {
+  AssociatedPartner,
   BiometricReading,
   DietLog,
   IndividualProfile,
@@ -513,5 +514,70 @@ export async function persistWhatsAppActivityToFirestore(uidRaw: string, activit
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+const ensureMin2 = (val: string | undefined, max: number, fallback: string): string => {
+  const s = clampStr(val, max, fallback);
+  return s.length >= 2 ? s : fallback;
+};
+
+export async function persistCarePartnerToFirestore(
+  uidRaw: string,
+  partner: AssociatedPartner,
+  countryCode: 'SG' | 'US' | 'GB' | 'IN' | 'AU' = 'SG'
+): Promise<void> {
+  const uid = sanitizeId(uidRaw);
+  const partnerId = sanitizeId(partner.id || `cp-${uid}`, `cp-${uid}`);
+  const path = `carePartners/${partnerId}`;
+  try {
+    const ref = doc(db, 'carePartners', partnerId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        partnerId,
+        ownerUid: uid,
+        partnerRole: partner.role,
+        displayName: ensureMin2(partner.name, 80, 'Care Partner'),
+        specialtyOrDepartment: ensureMin2(partner.specialty_or_department, 80, 'General Practice'),
+        institutionName: ensureMin2(partner.institution_name, 120, 'eRejuvinate Partner Clinic'),
+        countryCode,
+        verificationStatus: 'pending',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        displayName: ensureMin2(partner.name, 80, 'Care Partner'),
+        specialtyOrDepartment: ensureMin2(partner.specialty_or_department, 80, 'General Practice'),
+        institutionName: ensureMin2(partner.institution_name, 120, 'eRejuvinate Partner Clinic'),
+        countryCode,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function loadCarePartnersFromFirestore(uidRaw: string): Promise<AssociatedPartner[]> {
+  const uid = sanitizeId(uidRaw);
+  const path = 'carePartners';
+  try {
+    const q = query(collection(db, 'carePartners'), where('ownerUid', '==', uid));
+    const snap = await getDocs(q);
+    return snap.docs.map((docSnap) => {
+      const d = docSnap.data() as Record<string, unknown>;
+      return {
+        id: String(d.partnerId || docSnap.id),
+        role: (d.partnerRole === 'institution_admin' ? 'institution_admin' : 'doctor') as AssociatedPartner['role'],
+        name: String(d.displayName || 'Care Partner'),
+        specialty_or_department: String(d.specialtyOrDepartment || 'General Practice'),
+        institution_name: String(d.institutionName || 'eRejuvinate Partner Clinic'),
+        verification_status: (d.verificationStatus || 'pending') as AssociatedPartner['verification_status'],
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
   }
 }

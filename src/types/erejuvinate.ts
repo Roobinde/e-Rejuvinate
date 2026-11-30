@@ -57,6 +57,17 @@ export interface UserAccount {
   created_at: string;
 }
 
+export interface AssociatedPartner {
+  id: string;
+  role: 'doctor' | 'institution_admin';
+  name: string;
+  specialty_or_department: string;
+  institution_name: string;
+  verification_status: 'verified' | 'pending' | 'active' | 'rejected';
+  email_hint?: string;
+  joined_at?: string;
+}
+
 export interface IndividualProfile {
   individual_id: string;
   user_id: string;
