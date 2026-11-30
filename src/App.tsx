@@ -6,6 +6,7 @@ import {
   Database,
   HeartHandshake,
   Home,
+  LogOut,
   Menu,
   MessageCircle,
   Moon,
@@ -31,11 +32,14 @@ import type {
   RecommendationItem,
   RiskEvent,
   UserAccount,
+  UserRole,
   WearableDevice,
 } from './types/erejuvinate';
 import { api, setSessionToken } from './lib/api';
+import { signOutGoogleDrive } from './lib/googleAuth';
 import { LogoMark, ToastContainer, type ToastMessage } from './components/common/BrandAndFeedback';
 import { SplashIntro } from './components/screens/SplashIntro';
+import { HomeScreen } from './components/screens/HomeScreen';
 import { AuthScreen } from './components/screens/AuthScreen';
 import { OnboardingWizard } from './components/screens/OnboardingWizard';
 import { DashboardScreen } from './components/screens/DashboardScreen';
@@ -47,11 +51,12 @@ import { RecordsManagerScreen } from './components/screens/RecordsManagerScreen'
 import { ProfileSettingsScreen } from './components/screens/ProfileSettingsScreen';
 import { WhatsAppChatScreen } from './components/screens/WhatsAppChatScreen';
 
-type EntryStage = 'splash' | 'auth' | 'onboarding' | 'app';
+type EntryStage = 'splash' | 'home' | 'auth' | 'onboarding' | 'app';
 type AppTab = 'home' | 'log' | 'coach' | 'whatsapp' | 'care' | 'analytics' | 'records' | 'profile';
 
 export default function App() {
   const [stage, setStage] = useState<EntryStage>('splash');
+  const [preferredLoginRole, setPreferredLoginRole] = useState<UserRole>('individual');
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [darkMode, setDarkMode] = useState(false);
   const [tabletMenuOpen, setTabletMenuOpen] = useState(false);
@@ -130,22 +135,42 @@ export default function App() {
     await loadFamilyAndDashboard(personId);
   };
 
+  const getStartingTabForUser = (user: UserAccount | null): AppTab => {
+    if (!user) return 'home';
+    if (user.role === 'doctor' || user.role === 'institution_admin' || user.role === 'platform_admin') {
+      return 'records';
+    }
+    return 'home';
+  };
+
   const handleSignedIn = async (user: UserAccount) => {
     setCurrentUser(user);
     setStage('app');
-    if (user.role === 'doctor' || user.role === 'institution_admin' || user.role === 'platform_admin') {
-      setActiveTab('records');
-    } else {
-      setActiveTab('home');
-    }
+    setActiveTab(getStartingTabForUser(user));
     await loadFamilyAndDashboard(user.role === 'family' ? 'ind-mum' : undefined);
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
+    await signOutGoogleDrive().catch(() => {});
     setSessionToken(null);
     setCurrentUser(null);
-    setStage('auth');
-    pushToast('Signed out safely.', 'info');
+    setActiveTab('home');
+    setTabletMenuOpen(false);
+    setMobileMoreOpen(false);
+    setStage('home');
+    pushToast('Logged out safely.', 'info');
+  };
+
+  const handleLogoClick = () => {
+    setTabletMenuOpen(false);
+    setMobileMoreOpen(false);
+    if (currentUser) {
+      setStage('app');
+      setActiveTab(getStartingTabForUser(currentUser));
+    } else {
+      setStage('home');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const handleOpenAIAssistance = async () => {
@@ -186,7 +211,41 @@ export default function App() {
   if (stage === 'splash') {
     return (
       <>
-        <SplashIntro onComplete={() => setStage('auth')} />
+        <SplashIntro
+          currentUser={currentUser}
+          onComplete={() => setStage(currentUser ? 'app' : 'home')}
+          onLogoClick={handleLogoClick}
+          onLogout={handleSignOut}
+        />
+        <ToastContainer toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
+      </>
+    );
+  }
+
+  if (stage === 'home') {
+    return (
+      <>
+        <HomeScreen
+          currentUser={currentUser}
+          onLogoClick={handleLogoClick}
+          onGoToLogin={(role) => {
+            if (role) setPreferredLoginRole(role);
+            setStage('auth');
+          }}
+          onStartOnboarding={() => setStage('onboarding')}
+          onEnterWorkspace={() => {
+            if (currentUser) {
+              setStage('app');
+              setActiveTab(getStartingTabForUser(currentUser));
+            } else {
+              setStage('auth');
+            }
+          }}
+          onLogout={handleSignOut}
+          onReplayIntro={() => setStage('splash')}
+          onOpenAIAssistance={handleOpenAIAssistance}
+          onToast={pushToast}
+        />
         <ToastContainer toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
       </>
     );
@@ -196,10 +255,15 @@ export default function App() {
     return (
       <>
         <AuthScreen
+          currentUser={currentUser}
+          initialRole={preferredLoginRole}
           onSignedIn={handleSignedIn}
           onStartOnboarding={() => setStage('onboarding')}
           onReplayIntro={() => setStage('splash')}
           onOpenAIAssistance={handleOpenAIAssistance}
+          onLogoClick={handleLogoClick}
+          onBackToHome={() => setStage('home')}
+          onLogout={handleSignOut}
           onToast={pushToast}
         />
         <ToastContainer toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
@@ -211,8 +275,11 @@ export default function App() {
     return (
       <>
         <OnboardingWizard
+          currentUser={currentUser}
           onComplete={handleSignedIn}
-          onCancel={() => setStage('auth')}
+          onCancel={() => setStage('home')}
+          onLogoClick={handleLogoClick}
+          onLogout={handleSignOut}
           onToast={pushToast}
         />
         <ToastContainer toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
@@ -230,7 +297,10 @@ export default function App() {
       >
         <div className="space-y-6">
           <div className="flex items-center justify-between">
-            <LogoMark onClick={() => handleNavigate('home')} />
+            <LogoMark
+              onClick={handleLogoClick}
+              ariaLabel={currentUser ? 'Go to your eRejuvinate starting page' : 'Go to eRejuvinate Home'}
+            />
             <button
               type="button"
               onClick={() => setTabletMenuOpen(false)}
@@ -267,10 +337,10 @@ export default function App() {
         <div className="space-y-2.5 pt-4 border-t border-[#E2EEF4] dark:border-[#1F375C]">
           <button
             type="button"
-            onClick={() => setStage('auth')}
+            onClick={() => setStage('home')}
             className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#112240] border border-[#D8E7F0] dark:border-[#243E66] hover:border-[#00bbf9] text-xs font-semibold flex items-center justify-between text-[#0F2940] dark:text-[#E6F1F8]"
           >
-            <span>Back to Home Screen</span>
+            <span>Home Screen</span>
             <Home className="w-4 h-4 text-[#0077b6] dark:text-[#00f5d4]" />
           </button>
 
@@ -284,7 +354,7 @@ export default function App() {
           </button>
 
           {currentUser && (
-            <div className="px-2 flex items-center gap-2.5">
+            <div className="px-2 pt-1 flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-[#EAF5FA] dark:bg-[#172C4E] text-[#0077b6] dark:text-[#00f5d4] flex items-center justify-center shrink-0">
                 {currentUser.role === 'family' ? (
                   <Users className="w-4 h-4" />
@@ -310,14 +380,23 @@ export default function App() {
               </div>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-[#FFB899] dark:border-[#7C3626] bg-[#FFF1EB] dark:bg-[#3A1A14] hover:opacity-90 text-xs font-semibold text-[#B43C00] dark:text-[#FFA27A] flex items-center justify-between"
+          >
+            <span>Logout</span>
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
       </aside>
 
       {/* Main Content Area */}
       <div className="flex-1 md:pl-0 lg:pl-64 flex flex-col min-w-0">
         {/* Mobile & Tablet Compact Top Bar (<=56px) */}
-        <header className="lg:hidden sticky top-0 z-30 h-14 bg-white/95 dark:bg-[#0F203A]/95 backdrop-blur-md border-b border-[#E2EEF4] dark:border-[#1F375C] px-4 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
+        <header className="lg:hidden sticky top-0 z-30 h-14 bg-white/95 dark:bg-[#0F203A]/95 backdrop-blur-md border-b border-[#E2EEF4] dark:border-[#1F375C] px-3 sm:px-4 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setTabletMenuOpen(true)}
@@ -326,23 +405,34 @@ export default function App() {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <LogoMark onClick={() => handleNavigate('home')} />
+            <LogoMark
+              onClick={handleLogoClick}
+              ariaLabel={currentUser ? 'Go to your eRejuvinate starting page' : 'Go to eRejuvinate Home'}
+            />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => (activeTab !== 'home' ? handleNavigate('home') : setStage('auth'))}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#EAF5FA] dark:bg-[#172C4E] border border-[#CBE3F4] dark:border-[#244370] text-xs font-semibold text-[#0077b6] dark:text-[#6CD4FF] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              onClick={() => (activeTab !== 'home' ? handleNavigate('home') : setStage('home'))}
+              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-[#EAF5FA] dark:bg-[#172C4E] border border-[#CBE3F4] dark:border-[#244370] text-xs font-semibold text-[#0077b6] dark:text-[#6CD4FF] inline-flex items-center gap-1 whitespace-nowrap"
             >
               <Home className="w-3.5 h-3.5" />
-              <span>{activeTab !== 'home' ? 'Back to Home' : 'Home Screen'}</span>
+              <span>{activeTab !== 'home' ? 'Dashboard' : 'Home'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-[#FFF1EB] dark:bg-[#3A1A14] border border-[#FFB899] dark:border-[#7C3626] text-xs font-semibold text-[#B43C00] dark:text-[#FFA27A] inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Logout</span>
             </button>
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
               aria-label="Toggle theme"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#48657E] dark:text-[#95B3CC]"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#48657E] dark:text-[#95B3CC]"
             >
               {darkMode ? <Sun className="w-4 h-4 text-[#ff8800]" /> : <Moon className="w-4 h-4 text-[#0077b6]" />}
             </button>
@@ -350,23 +440,60 @@ export default function App() {
         </header>
 
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-8">
-          {/* Explicit Back to Home Navigation Bar when inside a sub-view */}
+          {/* Desktop Top Workspace Bar (always shows Home Screen + Back to Dashboard Home + Logout) */}
+          <div className="hidden lg:flex items-center justify-between gap-3 mb-5 pb-3 border-b border-[#DCEBF2] dark:border-[#1D3B56]">
+            <div className="flex items-center gap-2.5">
+              {activeTab !== 'home' ? (
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('home')}
+                  className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-white/95 dark:bg-[#112240] border border-[#D8E7F0] dark:border-[#1F375C] hover:border-[#00bbf9] text-xs font-semibold text-[#0F2940] dark:text-[#E6F1F8] inline-flex items-center gap-2 shadow-xs transition-colors whitespace-nowrap"
+                >
+                  <Home className="w-4 h-4 text-[#0077b6] dark:text-[#00f5d4]" />
+                  <span>Back to Dashboard Home</span>
+                </button>
+              ) : (
+                <span className="text-xs font-semibold text-[#48657E] dark:text-[#95B3CC]">
+                  Dashboard Home · {person ? person.full_name : currentUser?.name}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setStage('home')}
+                className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-white/80 dark:bg-[#112240]/80 border border-[#D8E7F0] dark:border-[#1F375C] hover:border-[#00bbf9] text-xs font-semibold text-[#48657E] dark:text-[#95B3CC] inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Home className="w-3.5 h-3.5 text-[#0077b6] dark:text-[#00f5d4]" />
+                <span>Home Screen</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3">
+              {currentUser && (
+                <span className="text-xs font-medium text-[#48657E] dark:text-[#95B3CC]">
+                  Signed in as <strong className="text-[#0F2940] dark:text-[#E6F1F8]">{currentUser.name}</strong>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-[#FFB899] dark:border-[#7C3626] bg-[#FFF1EB] dark:bg-[#3A1A14] hover:opacity-90 text-xs font-semibold text-[#B43C00] dark:text-[#FFA27A] inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Logout</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile/Tablet Sub-Tab Back Bar */}
           {activeTab !== 'home' && (
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+            <div className="lg:hidden mb-4 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => handleNavigate('home')}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-white/95 dark:bg-[#112240] border border-[#D8E7F0] dark:border-[#1F375C] hover:border-[#00bbf9] text-xs sm:text-sm font-semibold text-[#0F2940] dark:text-[#E6F1F8] inline-flex items-center gap-2 shadow-sm transition-colors whitespace-nowrap shrink-0"
+                className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-white/95 dark:bg-[#112240] border border-[#D8E7F0] dark:border-[#1F375C] text-xs font-semibold text-[#0F2940] dark:text-[#E6F1F8] inline-flex items-center gap-1.5 shadow-xs"
               >
-                <Home className="w-4 h-4 text-[#0077b6] dark:text-[#00f5d4]" />
+                <Home className="w-3.5 h-3.5 text-[#0077b6] dark:text-[#00f5d4]" />
                 <span>Back to Dashboard Home</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setStage('auth')}
-                className="hidden lg:inline-flex min-h-[42px] px-4 py-2 rounded-xl bg-white/80 dark:bg-[#112240]/80 border border-[#D8E7F0] dark:border-[#1F375C] hover:border-[#00bbf9] text-xs font-semibold text-[#48657E] dark:text-[#95B3CC] items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <span>Back to Home Screen</span>
               </button>
             </div>
           )}
@@ -556,12 +683,20 @@ export default function App() {
               type="button"
               onClick={() => {
                 setMobileMoreOpen(false);
-                setStage('auth');
+                setStage('home');
               }}
               className="w-full min-h-[48px] px-4 rounded-xl border border-[#D8E7F0] dark:border-[#243E66] flex items-center gap-3 text-sm font-semibold"
             >
               <Home className="w-5 h-5 text-[#0077b6] dark:text-[#00f5d4]" />
-              <span>Back to Home Screen</span>
+              <span>Home Screen</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="w-full min-h-[48px] px-4 rounded-xl border border-[#FFB899] dark:border-[#7C3626] bg-[#FFF1EB] dark:bg-[#3A1A14] text-[#B43C00] dark:text-[#FFA27A] flex items-center gap-3 text-sm font-semibold"
+            >
+              <LogOut className="w-5 h-5" />
+              <span>Logout</span>
             </button>
           </div>
         </div>

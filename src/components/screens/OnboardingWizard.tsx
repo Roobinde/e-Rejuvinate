@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bluetooth, CheckCircle2, ChevronLeft, ChevronRight, Eye, Home, Shield, UserCheck } from 'lucide-react';
+import { Bluetooth, CheckCircle2, ChevronLeft, ChevronRight, Eye, Home, LogOut, Shield, UserCheck } from 'lucide-react';
 import type { AgeGroup, BloodGroup, RhFactor, SpecialNeedCode, UserAccount } from '../../types/erejuvinate';
 import { AGE_GROUPS, BLOOD_GROUPS, COUNTRIES, SPECIAL_NEEDS } from '../../lib/constants';
 import { api, setSessionToken } from '../../lib/api';
@@ -7,12 +7,22 @@ import { LogoMark } from '../common/BrandAndFeedback';
 import { SeamlessWearableImage, WEARABLE_KITS, WearablePreviewModal } from '../common/WearablePreviewModal';
 
 interface OnboardingWizardProps {
+  currentUser?: UserAccount | null;
   onComplete: (user: UserAccount) => void;
   onCancel: () => void;
+  onLogoClick?: () => void;
+  onLogout?: () => void;
   onToast: (text: string, tone?: 'success' | 'error' | 'info') => void;
 }
 
-export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete, onCancel, onToast }) => {
+export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
+  currentUser,
+  onComplete,
+  onCancel,
+  onLogoClick,
+  onLogout,
+  onToast,
+}) => {
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -118,16 +128,31 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete, 
 
   return (
     <div className="min-h-screen bg-dawn-atmosphere text-[#0F2940] dark:text-[#E6F1F8] flex flex-col">
-      <header className="border-b border-[#CFE5EE] dark:border-[#1D3B56] bg-white/80 dark:bg-[#091D30]/85 backdrop-blur-md px-4 sm:px-6 h-16 flex items-center justify-between">
-        <LogoMark onClick={onCancel} ariaLabel="Back to eRejuvinate home page" />
-        <button
-          type="button"
-          onClick={onCancel}
-          className="min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold text-[#0F2940] dark:text-[#E6F1F8] border border-[#D8E7F0] dark:border-[#1F375C] bg-white dark:bg-[#112240] hover:bg-[#EAF3F7] dark:hover:bg-[#162B4D] inline-flex items-center gap-2 whitespace-nowrap shrink-0"
-        >
-          <Home className="w-4 h-4 text-[#0077b6] dark:text-[#00f5d4]" />
-          <span>Back to Home</span>
-        </button>
+      <header className="border-b border-[#CFE5EE] dark:border-[#1D3B56] bg-white/80 dark:bg-[#091D30]/85 backdrop-blur-md px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+        <LogoMark
+          onClick={onLogoClick || onCancel}
+          ariaLabel={currentUser ? 'Go to your eRejuvinate Dashboard' : 'Go to eRejuvinate Home'}
+        />
+        <div className="flex items-center gap-2">
+          {currentUser && onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-[#FFB899] dark:border-[#7C3626] bg-[#FFF1EB] dark:bg-[#3A1A14] text-sm font-semibold text-[#B43C00] dark:text-[#FFA27A] inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Logout</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onCancel}
+            className="min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold text-[#0F2940] dark:text-[#E6F1F8] border border-[#D8E7F0] dark:border-[#1F375C] bg-white dark:bg-[#112240] hover:bg-[#EAF3F7] dark:hover:bg-[#162B4D] inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+          >
+            <Home className="w-4 h-4 text-[#0077b6] dark:text-[#00f5d4]" />
+            <span>Back to Home</span>
+          </button>
+        </div>
       </header>
 
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-8">

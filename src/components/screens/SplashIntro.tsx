@@ -1,16 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Play, Volume2, VolumeX } from 'lucide-react';
+import { ArrowRight, LogOut, Play, Volume2, VolumeX } from 'lucide-react';
+import type { UserAccount } from '../../types/erejuvinate';
 import { LogoMark } from '../common/BrandAndFeedback';
 import { HelpAndContactModal, type SupportModalMode } from '../common/HelpAndContactModal';
 
 interface SplashIntroProps {
+  currentUser?: UserAccount | null;
   onComplete: () => void;
+  onLogoClick?: () => void;
+  onLogout?: () => void;
 }
 
 const MOBILE_VIDEO_SRC = '/assets/aistudio/joined_with_logo-2_ee88eda1.mp4';
 const WIDE_VIDEO_SRC = '/assets/aistudio/joined_with_logo_16x9_833c94a4.mp4';
 
-export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
+export const SplashIntro: React.FC<SplashIntroProps> = ({
+  currentUser,
+  onComplete,
+  onLogoClick,
+  onLogout,
+}) => {
   const [muted, setMuted] = useState(true);
   const [progress, setProgress] = useState(0);
   const [supportModal, setSupportModal] = useState<SupportModalMode>(null);
@@ -54,20 +63,32 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onComplete }) => {
       <header className="max-w-6xl w-full mx-auto flex items-center justify-between gap-4">
         <button
           type="button"
-          onClick={onComplete}
-          aria-label="Go to eRejuvinate home page"
+          onClick={onLogoClick || onComplete}
+          aria-label={currentUser ? 'Go to your eRejuvinate Dashboard' : 'Go to eRejuvinate Home page'}
           className="min-h-[44px] flex items-center gap-3 px-3 py-1.5 rounded-2xl bg-white/75 hover:bg-white backdrop-blur-md border border-white/60 shadow-xs transition-colors cursor-pointer"
         >
           <LogoMark compact />
           <span className="font-display text-xl font-bold tracking-tight text-[#0A1E30]">eRejuvinate</span>
         </button>
-        <button
-          type="button"
-          onClick={onComplete}
-          className="min-h-[44px] px-4 py-2 rounded-xl border border-white/70 bg-white/80 hover:bg-white text-sm font-semibold text-[#0A1E30] transition-colors backdrop-blur-md shadow-xs whitespace-nowrap shrink-0"
-        >
-          Skip Intro
-        </button>
+        <div className="flex items-center gap-2">
+          {currentUser && onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-[#FFB899] bg-[#FFF1EB] text-sm font-semibold text-[#B43C00] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Logout</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onComplete}
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-white/70 bg-white/80 hover:bg-white text-sm font-semibold text-[#0A1E30] transition-colors backdrop-blur-md shadow-xs whitespace-nowrap shrink-0"
+          >
+            {currentUser ? 'Back to Dashboard' : 'Skip Intro'}
+          </button>
+        </div>
       </header>
 
       <main className="max-w-6xl w-full mx-auto my-6 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center">

@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   BellRing,
   Building2,
   Eye,
   HelpCircle,
+  Home,
   LayoutGrid,
+  LogOut,
   PlayCircle,
   ShieldCheck,
   Sparkles,
@@ -22,10 +24,15 @@ import { HelpAndContactModal, type SupportModalMode } from '../common/HelpAndCon
 import { SeamlessWearableImage, WEARABLE_KITS, WearablePreviewModal } from '../common/WearablePreviewModal';
 
 interface AuthScreenProps {
+  currentUser?: UserAccount | null;
+  initialRole?: UserRole;
   onSignedIn: (user: UserAccount, driveConnected?: boolean, driveEmail?: string) => void;
   onStartOnboarding: () => void;
   onReplayIntro: () => void;
   onOpenAIAssistance: () => void;
+  onLogoClick: () => void;
+  onBackToHome: () => void;
+  onLogout?: () => void;
   onToast: (text: string, tone?: 'success' | 'error' | 'info') => void;
 }
 
@@ -43,14 +50,21 @@ const ROLE_OPTIONS: {
 ];
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
+  currentUser,
+  initialRole = 'individual',
   onSignedIn,
   onStartOnboarding,
   onReplayIntro,
   onOpenAIAssistance,
+  onLogoClick,
+  onBackToHome,
+  onLogout,
   onToast,
 }) => {
-  const [selectedRole, setSelectedRole] = useState<UserRole>('individual');
-  const [email, setEmail] = useState('ranna.dey@erejuvinate.org');
+  const [selectedRole, setSelectedRole] = useState<UserRole>(initialRole);
+  const [email, setEmail] = useState(
+    ROLE_OPTIONS.find((r) => r.role === initialRole)?.emailHint || 'ranna.dey@erejuvinate.org'
+  );
   const [password, setPassword] = useState('eRejuvinate2026!');
   const [mfaCode, setMfaCode] = useState('482910');
   const [loading, setLoading] = useState(false);
@@ -58,6 +72,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [error, setError] = useState('');
   const [supportModal, setSupportModal] = useState<SupportModalMode>(null);
   const [wearablePreviewId, setWearablePreviewId] = useState<'active' | 'senior' | null>(null);
+
+  useEffect(() => {
+    const matched = ROLE_OPTIONS.find((r) => r.role === initialRole);
+    if (matched) {
+      setSelectedRole(matched.role);
+      setEmail(matched.emailHint);
+    }
+  }, [initialRole]);
 
   const handleRolePick = (role: UserRole, emailHint: string) => {
     setSelectedRole(role);
@@ -118,9 +140,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     <div className="min-h-screen bg-dawn-atmosphere text-[#0F2940] dark:text-[#E6F1F8] flex flex-col">
       {/* 3-Zone Top Bar Contract */}
       <header className="border-b border-[#CFE5EE] dark:border-[#1D3B56] bg-white/80 dark:bg-[#091D30]/85 backdrop-blur-md sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-6 h-16 flex items-center justify-between gap-3 lg:gap-8">
-          <LogoMark onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} />
-          <nav className="hidden md:flex items-center md:gap-2.5 lg:gap-6 md:text-xs lg:text-sm font-medium text-[#48657E] dark:text-[#95B3CC] min-w-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-6 h-16 flex items-center justify-between gap-3 lg:gap-6">
+          <LogoMark
+            onClick={onLogoClick}
+            ariaLabel={currentUser ? 'Go to your eRejuvinate Dashboard' : 'Go to eRejuvinate Home'}
+          />
+          <nav className="hidden md:flex items-center md:gap-2.5 lg:gap-5 md:text-xs lg:text-sm font-medium text-[#48657E] dark:text-[#95B3CC] min-w-0">
+            <button
+              type="button"
+              onClick={onBackToHome}
+              className="inline-flex items-center gap-1 lg:gap-1.5 hover:text-[#0077b6] dark:hover:text-[#00f5d4] transition-colors whitespace-nowrap shrink-0"
+            >
+              <Home className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-[#0077b6] dark:text-[#00f5d4]" />
+              <span>Home</span>
+            </button>
             <a
               href="#pillars"
               className="inline-flex items-center gap-1 lg:gap-1.5 hover:text-[#0077b6] dark:hover:text-[#00f5d4] transition-colors whitespace-nowrap shrink-0"
@@ -160,13 +193,33 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <span>AI Assistance</span>
             </button>
           </nav>
-          <button
-            type="button"
-            onClick={onStartOnboarding}
-            className="min-h-[42px] lg:min-h-[44px] px-3.5 lg:px-5 py-2 rounded-xl bg-[#ff8800] hover:bg-[#e57a00] text-[#140B00] font-bold text-xs lg:text-sm transition-colors whitespace-nowrap shrink-0"
-          >
-            Create Account
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onBackToHome}
+              className="md:hidden min-h-[40px] px-3 py-1.5 rounded-xl border border-[#D8E7F0] dark:border-[#1F375C] bg-white dark:bg-[#112240] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <Home className="w-3.5 h-3.5 text-[#0077b6]" />
+              <span>Home</span>
+            </button>
+            {currentUser && onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="min-h-[40px] lg:min-h-[44px] px-3 py-2 rounded-xl border border-[#FFB899] dark:border-[#7C3626] bg-[#FFF1EB] dark:bg-[#3A1A14] text-[#B43C00] dark:text-[#FFA27A] font-semibold text-xs lg:text-sm inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Logout</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onStartOnboarding}
+              className="min-h-[40px] lg:min-h-[44px] px-3.5 lg:px-5 py-2 rounded-xl bg-[#ff8800] hover:bg-[#e57a00] text-[#140B00] font-bold text-xs lg:text-sm transition-colors whitespace-nowrap shrink-0"
+            >
+              Create Account
+            </button>
+          </div>
         </div>
       </header>
 

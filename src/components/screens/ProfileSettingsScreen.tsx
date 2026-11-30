@@ -201,10 +201,10 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
               await signOutGoogleDrive().catch(() => {});
               onSignOut();
             }}
-            className="min-h-[44px] px-4 py-2 rounded-xl border border-[#FFB899] dark:border-[#7C3626] text-sm font-semibold text-[#B43C00] dark:text-[#FFA27A] flex items-center gap-2 whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-[#FFB899] dark:border-[#7C3626] bg-[#FFF1EB] dark:bg-[#3A1A14] text-sm font-semibold text-[#B43C00] dark:text-[#FFA27A] flex items-center gap-2 whitespace-nowrap shrink-0"
           >
             <LogOut className="w-4 h-4" />
-            <span>Sign Out</span>
+            <span>Logout</span>
           </button>
         </div>
       </div>
