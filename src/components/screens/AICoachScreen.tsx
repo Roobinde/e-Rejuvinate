@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Bot,
@@ -26,19 +26,27 @@ interface ChatEntry {
   text: string;
 }
 
+const DEFAULT_GREETING: ChatEntry = {
+  role: 'assistant',
+  text: 'Hello! I am your eRejuvinate Recovery & Wellness Coach. Ask me about today’s blood pressure, sleep recovery, hydration targets, or gentle mobility tailored to your logged readings.',
+};
+
 export const AICoachScreen: React.FC<AICoachScreenProps> = ({ person, onToast }) => {
   const [plan, setPlan] = useState<AICoachPlan | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
   const [planError, setPlanError] = useState('');
 
-  const [messages, setMessages] = useState<ChatEntry[]>([
-    {
-      role: 'assistant',
-      text: 'Hello! I am your eRejuvinate Recovery & Wellness Coach. Ask me about today’s blood pressure, sleep recovery, hydration targets, or gentle mobility tailored to your logged readings.',
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatEntry[]>([DEFAULT_GREETING]);
   const [prompt, setPrompt] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
+
+  useEffect(() => {
+    setPlan(null);
+    setPlanError('');
+    setPlanLoading(false);
+    setMessages([DEFAULT_GREETING]);
+    setPrompt('');
+  }, [person?.individual_id]);
 
   if (!person) return null;
 
@@ -122,12 +130,21 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({ person, onToast })
           )}
 
           {planError && !planLoading && (
-            <div className="rounded-2xl border border-[#FFB899] dark:border-[#7C3626] bg-[#FFF1EB] dark:bg-[#3A1A14] p-5 flex items-start gap-3">
-              <AlertCircle className="w-5 h-5 text-[#B43C00] dark:text-[#FFA27A] shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold text-sm text-[#B43C00] dark:text-[#FFA27A]">Plan Generation Unavailable</p>
-                <p className="text-xs text-[#6B2714] dark:text-[#FFD6C9] mt-1">{planError}</p>
+            <div className="rounded-2xl border border-[#FFB899] dark:border-[#7C3626] bg-[#FFF1EB] dark:bg-[#3A1A14] p-5 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-[#B43C00] dark:text-[#FFA27A] shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-sm text-[#B43C00] dark:text-[#FFA27A]">Plan Generation Unavailable</p>
+                  <p className="text-xs text-[#6B2714] dark:text-[#FFD6C9] mt-1">{planError}</p>
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={handleGeneratePlan}
+                className="px-3 py-1.5 rounded-lg bg-[#B43C00] hover:bg-[#912f00] text-white text-xs font-semibold shrink-0 transition-colors"
+              >
+                Retry
+              </button>
             </div>
           )}
 
@@ -174,6 +191,7 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({ person, onToast })
                   { title: 'Evening', items: plan.eveningRoutine, icon: Moon },
                 ].map((block) => {
                   const Icon = block.icon;
+                  const routineItems = Array.isArray(block.items) ? block.items : [];
                   return (
                     <div
                       key={block.title}
@@ -185,13 +203,19 @@ export const AICoachScreen: React.FC<AICoachScreenProps> = ({ person, onToast })
                           {block.title}
                         </h3>
                       </div>
-                      <ul className="space-y-2 text-xs text-[#48657E] dark:text-[#95B3CC]">
-                        {(block.items || []).map((step, i) => (
-                          <li key={i} className="leading-relaxed">
-                            • {step}
-                          </li>
-                        ))}
-                      </ul>
+                      {routineItems.length > 0 ? (
+                        <ul className="space-y-2 text-xs text-[#48657E] dark:text-[#95B3CC]">
+                          {routineItems.map((step, i) => (
+                            <li key={i} className="leading-relaxed">
+                              • {step}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-[#708CA3] dark:text-[#7F9EB8] italic">
+                          Maintain gentle pacing and hydration check-ins.
+                        </p>
+                      )}
                     </div>
                   );
                 })}

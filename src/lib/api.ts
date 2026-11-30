@@ -322,6 +322,16 @@ export const api = {
       body: JSON.stringify({ individual_id, message, history }),
     }),
 
+  askGeminiAssistance: (
+    message: string,
+    history: { role: 'user' | 'assistant'; text: string }[],
+    individual_id?: string
+  ) =>
+    request<{ reply: string }>('/api/gemini/assist', {
+      method: 'POST',
+      body: JSON.stringify({ message, history, individual_id }),
+    }),
+
   // Google Drive
   listDriveFiles: () => request<{ files: DriveBackupFile[] }>('/api/drive/files'),
   exportToDrive: (individual_id: string) =>

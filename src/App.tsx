@@ -50,6 +50,7 @@ import { AnalyticsScreen } from './components/screens/AnalyticsScreen';
 import { RecordsManagerScreen } from './components/screens/RecordsManagerScreen';
 import { ProfileSettingsScreen } from './components/screens/ProfileSettingsScreen';
 import { WhatsAppChatScreen } from './components/screens/WhatsAppChatScreen';
+import { AIAssistanceModal } from './components/common/AIAssistanceModal';
 
 type EntryStage = 'splash' | 'home' | 'auth' | 'onboarding' | 'app';
 type AppTab = 'home' | 'log' | 'coach' | 'whatsapp' | 'care' | 'analytics' | 'records' | 'profile';
@@ -61,6 +62,7 @@ export default function App() {
   const [darkMode, setDarkMode] = useState(false);
   const [tabletMenuOpen, setTabletMenuOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [aiAssistanceOpen, setAiAssistanceOpen] = useState(false);
 
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [people, setPeople] = useState<IndividualProfile[]>([]);
@@ -173,7 +175,16 @@ export default function App() {
     }
   };
 
-  const handleOpenAIAssistance = async () => {
+  const handleOpenAIAssistance = () => {
+    setAiAssistanceOpen(true);
+  };
+
+  const handleOpenFullCoach = async () => {
+    if (currentUser) {
+      setStage('app');
+      setActiveTab('coach');
+      return;
+    }
     try {
       const res = await api.demoSession('individual');
       setSessionToken(res.token);
@@ -183,7 +194,7 @@ export default function App() {
       await loadFamilyAndDashboard('ind-self');
       pushToast('Opened AI Rejuvenation Coach', 'success');
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Unable to open AI Assistance', 'error');
+      pushToast(err instanceof Error ? err.message : 'Unable to open AI Coach', 'error');
     }
   };
 
@@ -246,6 +257,15 @@ export default function App() {
           onOpenAIAssistance={handleOpenAIAssistance}
           onToast={pushToast}
         />
+        <AIAssistanceModal
+          open={aiAssistanceOpen}
+          currentUser={currentUser}
+          person={person}
+          onClose={() => setAiAssistanceOpen(false)}
+          onOpenFullCoach={handleOpenFullCoach}
+          onGoToLogin={() => setStage('auth')}
+          onToast={pushToast}
+        />
         <ToastContainer toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
       </>
     );
@@ -264,6 +284,15 @@ export default function App() {
           onLogoClick={handleLogoClick}
           onBackToHome={() => setStage('home')}
           onLogout={handleSignOut}
+          onToast={pushToast}
+        />
+        <AIAssistanceModal
+          open={aiAssistanceOpen}
+          currentUser={currentUser}
+          person={person}
+          onClose={() => setAiAssistanceOpen(false)}
+          onOpenFullCoach={handleOpenFullCoach}
+          onGoToLogin={() => setStage('auth')}
           onToast={pushToast}
         />
         <ToastContainer toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
@@ -701,6 +730,16 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <AIAssistanceModal
+        open={aiAssistanceOpen}
+        currentUser={currentUser}
+        person={person}
+        onClose={() => setAiAssistanceOpen(false)}
+        onOpenFullCoach={handleOpenFullCoach}
+        onGoToLogin={() => setStage('auth')}
+        onToast={pushToast}
+      />
 
       <ToastContainer toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
     </div>

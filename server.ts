@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
   appointmentCreateSchema,
   dietLogSchema,
@@ -12,6 +12,7 @@ import {
   readingInputSchema,
   whatsappContactSchema,
   whatsappDispatchSchema,
+  type AICoachPlan,
   type Appointment,
   type BiometricReading,
   type DietLog,
@@ -32,16 +33,149 @@ dotenv.config();
 const PORT = Number(process.env.PORT || 3000);
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
-const aiClient = process.env.GEMINI_API_KEY
-  ? new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY,
+let cachedAiKey: string | null = null;
+let cachedAiClient: GoogleGenAI | null = null;
+
+function getAiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  if (!cachedAiClient || cachedAiKey !== apiKey) {
+    cachedAiKey = apiKey;
+    cachedAiClient = new GoogleGenAI({
+      apiKey,
       httpOptions: {
         headers: {
           'User-Agent': 'aistudio-build',
         },
       },
-    })
-  : null;
+    });
+  }
+  return cachedAiClient;
+}
+
+async function withGeminiRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await fn();
+    } catch (err: unknown) {
+      attempt += 1;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient =
+        /429|500|503|INTERNAL|UNAVAILABLE|RESOURCE_EXHAUSTED|ECONNRESET|ETIMEDOUT|fetch failed|empty response|malformed JSON|incomplete recovery plan/i.test(
+          msg
+        );
+      if (!isTransient || attempt > maxRetries) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+    }
+  }
+}
+
+function extractGeminiError(err: unknown): { status: number; message: string } {
+  let raw = err instanceof Error ? err.message : 'Gemini request failed';
+  try {
+    const parsed = JSON.parse(raw) as { error?: { code?: number; message?: string; status?: string } };
+    if (parsed?.error?.message) {
+      raw = parsed.error.message;
+    }
+  } catch {
+    // raw is already a plain message
+  }
+
+  if (/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(raw)) {
+    return {
+      status: 403,
+      message: 'Gemini API key is invalid or lacks permission. Please verify your key in Settings > Secrets.',
+    };
+  }
+  if (/RESOURCE_EXHAUSTED|429/i.test(raw)) {
+    return {
+      status: 429,
+      message: 'Gemini API rate limit or quota reached. Please wait a moment and try again, or check quota in Settings > Secrets.',
+    };
+  }
+  if (/503|UNAVAILABLE|high demand/i.test(raw)) {
+    return {
+      status: 503,
+      message: 'The AI Coach model is temporarily experiencing high demand. Please click Retry in a few seconds.',
+    };
+  }
+  if (/NOT_FOUND|404/i.test(raw)) {
+    return {
+      status: 502,
+      message: 'Configured Gemini model is currently unavailable. Please retry shortly.',
+    };
+  }
+  return { status: 502, message: raw };
+}
+
+function parsePlanJson(rawText: string | undefined): AICoachPlan {
+  const cleaned = (rawText ?? '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  if (!cleaned) {
+    throw new Error('Gemini returned an empty response while generating the recovery plan.');
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    throw new Error('Gemini returned malformed JSON for the recovery plan.');
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Gemini returned an unexpected recovery plan format.');
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  const toStringArray = (val: unknown): string[] =>
+    Array.isArray(val) ? val.map((item) => String(item ?? '').trim()).filter(Boolean) : [];
+
+  const headline = typeof obj.headline === 'string' ? obj.headline.trim() : '';
+  const readinessSummary = typeof obj.readinessSummary === 'string' ? obj.readinessSummary.trim() : '';
+  const morningRoutine = toStringArray(obj.morningRoutine);
+  const middayRoutine = toStringArray(obj.middayRoutine);
+  const eveningRoutine = toStringArray(obj.eveningRoutine);
+  const safetyWatchouts = toStringArray(obj.safetyWatchouts);
+
+  const ntRaw =
+    obj.nutritionTargets && typeof obj.nutritionTargets === 'object' && !Array.isArray(obj.nutritionTargets)
+      ? (obj.nutritionTargets as Record<string, unknown>)
+      : {};
+
+  const waterMl = Number(ntRaw.waterMl);
+  const maxSugarG = Number(ntRaw.maxSugarG);
+  const maxSaltG = Number(ntRaw.maxSaltG);
+  const guidance = typeof ntRaw.guidance === 'string' ? ntRaw.guidance.trim() : '';
+
+  if (!headline || !readinessSummary || (morningRoutine.length === 0 && middayRoutine.length === 0 && eveningRoutine.length === 0)) {
+    throw new Error('Gemini returned an incomplete recovery plan. Please tap Generate Daily Recovery Plan again.');
+  }
+
+  return {
+    headline,
+    readinessSummary,
+    morningRoutine,
+    middayRoutine,
+    eveningRoutine,
+    nutritionTargets: {
+      waterMl: Number.isFinite(waterMl) && waterMl > 0 ? Math.round(waterMl) : 2000,
+      maxSugarG: Number.isFinite(maxSugarG) && maxSugarG >= 0 ? Math.round(maxSugarG) : 25,
+      maxSaltG: Number.isFinite(maxSaltG) && maxSaltG >= 0 ? Number(maxSaltG.toFixed(1)) : 5,
+      guidance: guidance || 'Prioritize balanced hydration, whole foods, and steady low-sodium meals throughout the day.',
+    },
+    safetyWatchouts:
+      safetyWatchouts.length > 0
+        ? safetyWatchouts
+        : ['This wellness plan supports daily lifestyle habits and does not replace medical advice from your licensed doctor.'],
+  };
+}
 
 interface SessionPayload {
   userId: string;
@@ -1328,8 +1462,9 @@ export function createApiApp() {
   // GEMINI AI REJUVENATION COACH & STRUCTURED INSIGHTS (Server-Side)
   // =========================================================================
   app.post('/api/gemini/insights', requireAuth, async (req: AuthedRequest, res) => {
+    const aiClient = getAiClient();
     if (!aiClient) {
-      res.status(503).json({ error: 'Gemini API key is not configured on the server.' });
+      res.status(503).json({ error: 'Gemini API key is not configured on the server. Please check Settings > Secrets.' });
       return;
     }
     const personId = String(req.body?.individual_id || 'ind-self');
@@ -1339,57 +1474,120 @@ export function createApiApp() {
       res.status(404).json({ error: 'Individual not found' });
       return;
     }
+    if (!canAccessIndividual(req.session!, person.individual_id)) {
+      res.status(403).json({ error: 'Access denied for this individual profile' });
+      return;
+    }
+
     const recentReadings = db.readings.filter((r) => r.individual_id === personId).slice(0, 14);
     const recentDiet = db.diet_logs.filter((d) => d.individual_id === personId).slice(0, 5);
     const meds = db.medicines.filter((m) => m.individual_id === personId);
 
     try {
-      const response = await aiClient.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Generate a personalized daily rejuvenation and recovery plan for this eRejuvinate user based strictly on their logged biometric profile:
+      const requestPlan = async (model: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite') => {
+        const response = await aiClient.models.generateContent({
+          model,
+          contents: `Generate a complete personalized daily rejuvenation and recovery plan for this eRejuvinate user based strictly on their logged biometric profile. Include 2-3 concise actionable steps each for morningRoutine, middayRoutine, and eveningRoutine, realistic numeric nutritionTargets (waterMl, maxSugarG, maxSaltG, guidance), and 2-3 safetyWatchouts.
 Profile: ${person.full_name}, Age Group ${person.age_group}, Blood Group ${person.blood_group}${person.rh_factor}, Special Needs: ${person.conditions.join(', ') || 'General Wellness'}, Current Risk Tier: ${person.current_risk}.
 Recent Readings: ${JSON.stringify(recentReadings.map((r) => ({ metric: r.metric, val: r.value_numeric, sec: r.value_secondary, unit: r.unit, at: r.recorded_at })))}
 Recent Diet Logs: ${JSON.stringify(recentDiet)}
 Medicines: ${JSON.stringify(meds.map((m) => `${m.name} ${m.dose} at ${m.schedule_time} (${m.today_status})`))}`,
-        config: {
-          systemInstruction:
-            'You are the eRejuvinate Clinical Wellness Coach. Provide calm, practical, non-diagnostic wellness and lifestyle guidance tailored to the user age group, special needs, and logged readings. Never claim to replace a licensed doctor.',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              headline: { type: Type.STRING },
-              readinessSummary: { type: Type.STRING },
-              morningRoutine: { type: Type.ARRAY, items: { type: Type.STRING } },
-              middayRoutine: { type: Type.ARRAY, items: { type: Type.STRING } },
-              eveningRoutine: { type: Type.ARRAY, items: { type: Type.STRING } },
-              nutritionTargets: {
-                type: Type.OBJECT,
-                properties: {
-                  waterMl: { type: Type.INTEGER },
-                  maxSugarG: { type: Type.INTEGER },
-                  maxSaltG: { type: Type.NUMBER },
-                  guidance: { type: Type.STRING },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction:
+              'You are the eRejuvinate Clinical Wellness Coach. Provide calm, practical, non-diagnostic wellness and lifestyle guidance tailored to the user age group, special needs, and logged readings. Populate every required field in the JSON schema concisely. Never claim to replace a licensed doctor.',
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              required: [
+                'headline',
+                'readinessSummary',
+                'morningRoutine',
+                'middayRoutine',
+                'eveningRoutine',
+                'nutritionTargets',
+                'safetyWatchouts',
+              ],
+              propertyOrdering: [
+                'headline',
+                'readinessSummary',
+                'morningRoutine',
+                'middayRoutine',
+                'eveningRoutine',
+                'nutritionTargets',
+                'safetyWatchouts',
+              ],
+              properties: {
+                headline: {
+                  type: Type.STRING,
+                  description: 'Short daily recovery theme headline.',
+                },
+                readinessSummary: {
+                  type: Type.STRING,
+                  description: '2-3 sentence synthesis of recent readings, risk tier, and recovery focus.',
+                },
+                morningRoutine: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: '2 to 3 morning wellness actions.',
+                },
+                middayRoutine: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: '2 to 3 midday wellness actions.',
+                },
+                eveningRoutine: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: '2 to 3 evening wind-down and sleep recovery actions.',
+                },
+                nutritionTargets: {
+                  type: Type.OBJECT,
+                  required: ['waterMl', 'maxSugarG', 'maxSaltG', 'guidance'],
+                  propertyOrdering: ['waterMl', 'maxSugarG', 'maxSaltG', 'guidance'],
+                  properties: {
+                    waterMl: { type: Type.INTEGER, description: 'Daily water target in milliliters.' },
+                    maxSugarG: { type: Type.INTEGER, description: 'Maximum daily added sugar in grams.' },
+                    maxSaltG: { type: Type.NUMBER, description: 'Maximum daily salt in grams.' },
+                    guidance: { type: Type.STRING, description: 'Brief tailored nutrition and hydration guidance.' },
+                  },
+                },
+                safetyWatchouts: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: '2 to 3 non-diagnostic safety watchouts and when to consult a doctor.',
                 },
               },
-              safetyWatchouts: { type: Type.ARRAY, items: { type: Type.STRING } },
             },
           },
-        },
-      });
+        });
+        return parsePlanJson(response.text);
+      };
 
-      const plan = JSON.parse((response.text ?? '{}').trim());
+      let plan: AICoachPlan;
+      try {
+        plan = await withGeminiRetry(() => requestPlan('gemini-4-hydrogen'), 1);
+      } catch (primaryErr: unknown) {
+        const primaryMsg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+        if (/503|UNAVAILABLE|high demand|429|RESOURCE_EXHAUSTED/i.test(primaryMsg)) {
+          plan = await withGeminiRetry(() => requestPlan('gemini-3.1-flash-lite'), 1);
+        } else {
+          throw primaryErr;
+        }
+      }
+
       res.json({ plan });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Gemini request failed';
       console.error('Gemini insights error:', err);
-      res.status(502).json({ error: msg });
+      const { status, message } = extractGeminiError(err);
+      res.status(status).json({ error: message });
     }
   });
 
   app.post('/api/gemini/coach', requireAuth, async (req: AuthedRequest, res) => {
+    const aiClient = getAiClient();
     if (!aiClient) {
-      res.status(503).json({ error: 'Gemini API key is not configured on the server.' });
+      res.status(503).json({ error: 'Gemini API key is not configured on the server. Please check Settings > Secrets.' });
       return;
     }
     const { message, individual_id, history } = req.body ?? {};
@@ -1400,6 +1598,10 @@ Medicines: ${JSON.stringify(meds.map((m) => `${m.name} ${m.dose} at ${m.schedule
     const personId = String(individual_id || 'ind-self');
     const db = dbStore.getState();
     const person = db.individuals.find((i) => i.individual_id === personId);
+    if (person && !canAccessIndividual(req.session!, person.individual_id)) {
+      res.status(403).json({ error: 'Access denied for this individual profile' });
+      return;
+    }
     const recentReadings = db.readings.filter((r) => r.individual_id === personId).slice(0, 10);
     const diet = db.diet_logs.filter((d) => d.individual_id === personId).slice(0, 3);
     const openRisks = db.risk_events.filter((e) => e.individual_id === personId && e.status !== 'closed');
@@ -1412,9 +1614,10 @@ Medicines: ${JSON.stringify(meds.map((m) => `${m.name} ${m.dose} at ${m.schedule
             .join('\n')
         : '';
 
-      const response = await aiClient.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `User Context:
+      const askModel = (model: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite') =>
+        aiClient.models.generateContent({
+          model,
+          contents: `User Context:
 Name: ${person?.full_name || 'User'}, Age Group: ${person?.age_group || '51-60'}, Blood: ${person?.blood_group || 'O'}${person?.rh_factor || '+'}, Conditions: ${person?.conditions.join(', ') || 'none'}, Current Risk: ${person?.current_risk || 'MEDIUM'}.
 Latest Readings: ${JSON.stringify(recentReadings.slice(0, 6))}
 Recent Diet: ${JSON.stringify(diet)}
@@ -1424,17 +1627,114 @@ Prior Conversation:
 ${conversationContext}
 
 User Question: ${message}`,
-        config: {
-          systemInstruction:
-            'You are eRejuvinate AI Rejuvenation Coach. Give clear, empathetic, concise, evidence-informed wellness and self-management tips grounded in the provided wearable readings and diet logs. Keep answers well-structured in 3-5 short paragraphs or bullet points. Remind the user to consult their physician for High-risk readings or medical changes.',
-        },
-      });
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction:
+              'You are eRejuvinate AI Rejuvenation Coach. Give clear, empathetic, concise, evidence-informed wellness and self-management tips grounded in the provided wearable readings and diet logs. Keep answers well-structured in 3-5 short paragraphs or bullet points. Remind the user to consult their physician for High-risk readings or medical changes.',
+          },
+        });
+
+      let response;
+      try {
+        response = await withGeminiRetry(() => askModel('gemini-4-hydrogen'), 1);
+      } catch (primaryErr: unknown) {
+        const primaryMsg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+        if (/503|UNAVAILABLE|high demand|429|RESOURCE_EXHAUSTED/i.test(primaryMsg)) {
+          response = await withGeminiRetry(() => askModel('gemini-3.1-flash-lite'), 1);
+        } else {
+          throw primaryErr;
+        }
+      }
 
       res.json({ reply: response.text || 'I could not generate a response right now.' });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Gemini coach request failed';
       console.error('Gemini coach error:', err);
-      res.status(502).json({ error: msg });
+      const { status, message: errMsg } = extractGeminiError(err);
+      res.status(status).json({ error: errMsg });
+    }
+  });
+
+  app.post('/api/gemini/assist', async (req: AuthedRequest, res) => {
+    const aiClient = getAiClient();
+    if (!aiClient) {
+      res.status(503).json({ error: 'Gemini API key is not configured on the server. Please check Settings > Secrets.' });
+      return;
+    }
+
+    const { message, history, individual_id } = req.body ?? {};
+    const cleanMsg = typeof message === 'string' ? message.trim() : '';
+    if (!cleanMsg || cleanMsg.length > 1500) {
+      res.status(400).json({ error: 'Please enter a question (up to 1,500 characters).' });
+      return;
+    }
+
+    // Optional auth: if the user is signed in and authorized, ground the response in their biometrics
+    const authHeader = req.headers.authorization;
+    let session: SessionPayload | null = null;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      session = verifySessionToken(authHeader.slice(7).trim());
+    }
+
+    const db = dbStore.getState();
+    let userContextBlock =
+      'Visitor Mode (Not signed in): Provide helpful general wellness, preventive health, wearable guidance, and eRejuvinate platform navigation answers. Do not invent personal readings.';
+
+    if (session) {
+      const targetId = String(individual_id || 'ind-self');
+      const person = db.individuals.find((i) => i.individual_id === targetId);
+      if (person && canAccessIndividual(session, person.individual_id)) {
+        const recentReadings = db.readings.filter((r) => r.individual_id === person.individual_id).slice(0, 6);
+        const openRisks = db.risk_events.filter((e) => e.individual_id === person.individual_id && e.status !== 'closed');
+        userContextBlock = `Signed-In User (${session.name}, role: ${session.role}):
+Active Profile: ${person.full_name}, Age Group ${person.age_group}, Conditions: ${person.conditions.join(', ') || 'General Wellness'}, Current Risk: ${person.current_risk}.
+Recent Readings: ${JSON.stringify(recentReadings.map((r) => ({ metric: r.metric, val: r.value_numeric, sec: r.value_secondary, unit: r.unit })))}
+Open Risk Events: ${JSON.stringify(openRisks.map((e) => ({ metric: e.metric, risk: e.risk_level, summary: e.reading_summary })))}`;
+      } else {
+        userContextBlock = `Signed-In User: ${session.name} (role: ${session.role}).`;
+      }
+    }
+
+    const conversationContext = Array.isArray(history)
+      ? history
+          .slice(-6)
+          .map((h: { role?: string; text?: string }) => `${h.role === 'user' ? 'User' : 'Assistant'}: ${String(h.text || '').slice(0, 600)}`)
+          .join('\n')
+      : '';
+
+    try {
+      const askAssist = (model: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite') =>
+        aiClient.models.generateContent({
+          model,
+          contents: `${userContextBlock}
+
+Prior Conversation:
+${conversationContext || 'None'}
+
+User Question: ${cleanMsg}`,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction:
+              'You are eRejuvinate AI Assistance, powered by Gemini. Help individuals, family caregivers, doctors, and clinic admins understand wearable health metrics (BP, heart rate, glucose, SpO2, HRV, sleep), risk tiers (High, Medium, Low, No Risk), WhatsApp Care Chat, recovery habits, and using eRejuvinate. Be warm, concise (2-4 short paragraphs or bullet points), practical, and non-diagnostic. Remind users to contact a licensed physician or emergency services for urgent or high-risk symptoms.',
+          },
+        });
+
+      let response;
+      try {
+        response = await withGeminiRetry(() => askAssist('gemini-4-hydrogen'), 1);
+      } catch (primaryErr: unknown) {
+        const primaryMsg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+        if (/503|UNAVAILABLE|high demand|429|RESOURCE_EXHAUSTED/i.test(primaryMsg)) {
+          response = await withGeminiRetry(() => askAssist('gemini-3.1-flash-lite'), 1);
+        } else {
+          throw primaryErr;
+        }
+      }
+
+      res.json({ reply: response.text || 'I could not generate a response right now.' });
+    } catch (err: unknown) {
+      console.error('Gemini assist error:', err);
+      const { status, message: errMsg } = extractGeminiError(err);
+      res.status(status).json({ error: errMsg });
     }
   });
 

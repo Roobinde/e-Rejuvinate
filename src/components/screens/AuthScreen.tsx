@@ -264,6 +264,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 >
                   Watch Startup Video
                 </button>
+                <button
+                  type="button"
+                  onClick={onOpenAIAssistance}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-md text-white font-semibold text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Sparkles className="w-4 h-4 text-[#00f5d4]" />
+                  <span>AI Assistance</span>
+                </button>
                 <a
                   href="#wearables"
                   className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-md text-white font-semibold text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
