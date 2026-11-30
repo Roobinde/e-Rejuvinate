@@ -18,7 +18,8 @@ import {
 } from 'lucide-react';
 import type { UserAccount, UserRole } from '../../types/erejuvinate';
 import { api, setSessionToken } from '../../lib/api';
-import { signInWithGoogleDrive } from '../../lib/googleAuth';
+import { setManualGoogleAuthInProgress, signInWithGoogleAccount } from '../../lib/googleAuth';
+import { loadSubcollectionsFromFirestore, syncFirebaseUserAndIndividuals } from '../../lib/firestoreStore';
 import { LogoMark } from '../common/BrandAndFeedback';
 import { HelpAndContactModal, type SupportModalMode } from '../common/HelpAndContactModal';
 import { SeamlessWearableImage, WEARABLE_KITS, WearablePreviewModal } from '../common/WearablePreviewModal';
@@ -26,7 +27,7 @@ import { SeamlessWearableImage, WEARABLE_KITS, WearablePreviewModal } from '../c
 interface AuthScreenProps {
   currentUser?: UserAccount | null;
   initialRole?: UserRole;
-  onSignedIn: (user: UserAccount, driveConnected?: boolean, driveEmail?: string) => void;
+  onSignedIn: (user: UserAccount, driveConnected?: boolean, driveEmail?: string, preferredPersonId?: string) => void;
   onStartOnboarding: () => void;
   onReplayIntro: () => void;
   onOpenAIAssistance: () => void;
@@ -118,20 +119,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
-  const handleGoogleDriveSignIn = async () => {
+  const handleGoogleSignIn = async () => {
     setGoogleLoading(true);
+    setManualGoogleAuthInProgress(true);
     setError('');
     try {
-      const googleResult = await signInWithGoogleDrive();
-      const res = await api.demoSession('individual');
+      const { user: fbUser, idToken } = await signInWithGoogleAccount();
+      const res = await api.googleSession(idToken);
       setSessionToken(res.token);
-      onToast(`Connected Google Drive for ${googleResult.user.email || 'your account'}`, 'success');
-      onSignedIn(res.user, true, googleResult.user.email || undefined);
+
+      const individuals = await syncFirebaseUserAndIndividuals(fbUser, res.user.name);
+      const primaryId = individuals[0]?.individual_id || res.primaryIndividualId;
+      const subs = await loadSubcollectionsFromFirestore(fbUser.uid, primaryId);
+      await api.hydrateFromFirestore({ individuals, ...subs });
+
+      onToast(`Signed in with Google (${fbUser.email || res.user.name})`, 'success');
+      onSignedIn(res.user, false, fbUser.email || undefined, primaryId);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Google Sign-In cancelled or failed';
       setError(msg);
       onToast(msg, 'error');
     } finally {
+      setManualGoogleAuthInProgress(false);
       setGoogleLoading(false);
     }
   };
@@ -415,7 +424,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
             <button
               type="button"
-              onClick={handleGoogleDriveSignIn}
+              onClick={handleGoogleSignIn}
               disabled={googleLoading}
               className="gsi-material-button w-full"
             >

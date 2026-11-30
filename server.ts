@@ -400,6 +400,192 @@ export function createApiApp() {
     res.json({ token, user: sanitizeUser(user) });
   });
 
+  app.post('/api/v1/app/auth/google-session', async (req, res) => {
+    const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+    if (!idToken) {
+      res.status(400).json({ error: 'Firebase ID token is required.' });
+      return;
+    }
+
+    let firebaseApiKey = '';
+    try {
+      const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as { apiKey?: string };
+        firebaseApiKey = cfg.apiKey || '';
+      }
+    } catch {
+      // Ignore config parse failure
+    }
+
+    if (!firebaseApiKey) {
+      res.status(503).json({ error: 'Firebase configuration is missing on the server.' });
+      return;
+    }
+
+    try {
+      const verifyRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        }
+      );
+      const verifyJson = (await verifyRes.json()) as {
+        users?: { localId?: string; email?: string; displayName?: string; emailVerified?: boolean }[];
+        error?: { message?: string };
+      };
+
+      const fbUser = verifyJson?.users?.[0];
+      if (!verifyRes.ok || !fbUser?.localId || !fbUser?.email) {
+        res.status(401).json({ error: verifyJson?.error?.message || 'Unable to verify Google Firebase session.' });
+        return;
+      }
+
+      const safeUid = fbUser.localId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+      const email = fbUser.email.trim().toLowerCase();
+      const displayName = (fbUser.displayName || email.split('@')[0] || 'Google User').trim();
+      const db = dbStore.getState();
+
+      let user = db.users.find((u) => u.user_id === safeUid || u.email.toLowerCase() === email);
+      if (!user) {
+        user = {
+          user_id: safeUid,
+          email,
+          phone: '+65 9000 0000',
+          name: displayName,
+          role: 'individual',
+          status: 'active',
+          mfa_enabled: true,
+          locale: 'en-SG',
+          time_zone: 'Asia/Singapore',
+          created_at: new Date().toISOString(),
+        };
+        db.users.push(user);
+      } else {
+        user.name = displayName;
+      }
+
+      const indId = `ind-${safeUid}`.slice(0, 128);
+      let primaryInd = db.individuals.find((i) => i.user_id === user!.user_id || i.individual_id === indId);
+      if (!primaryInd) {
+        primaryInd = {
+          individual_id: indId,
+          user_id: user.user_id,
+          full_name: displayName,
+          relation_label: 'Me',
+          date_of_birth: '1980-01-01',
+          age_group: '31-40',
+          blood_group: 'O',
+          rh_factor: '+',
+          country_code: 'SG',
+          preferred_currency: 'SGD',
+          preferred_language: 'en',
+          units_system: 'metric',
+          conditions: ['blood_pressure'],
+          avatar_url: '/assets/aistudio/Band2_68eb055d.jpg',
+          current_risk: 'NO_RISK',
+          last_sync_at: new Date().toISOString(),
+        };
+        db.individuals.push(primaryInd);
+      }
+
+      if (!db.devices.some((d) => d.individual_id === primaryInd!.individual_id)) {
+        db.devices.push({
+          device_id: `dev-${safeUid.slice(0, 16)}`,
+          individual_id: primaryInd.individual_id,
+          model: 'eRejuvinate BioBand Pro',
+          serial_number: `ERJ-${safeUid.slice(0, 6).toUpperCase()}`,
+          firmware_version: '4.2.1',
+          battery_percent: 92,
+          paired_at: new Date().toISOString(),
+          last_sync_at: new Date().toISOString(),
+          status: 'connected',
+        });
+      }
+
+      const token = signSessionToken({
+        userId: user.user_id,
+        role: user.role,
+        name: user.name,
+        email: user.email,
+        exp: Date.now() + 1000 * 60 * 60 * 24,
+      });
+
+      dbStore.appendAudit(user.name, user.role, 'GOOGLE_SIGN_IN', 'users', user.user_id, `Firebase Auth login (${email})`);
+      dbStore.save();
+      res.json({ token, user: sanitizeUser(user), primaryIndividualId: primaryInd.individual_id });
+    } catch (err: unknown) {
+      console.error('Google session verification error:', err);
+      res.status(502).json({ error: 'Unable to verify Google Firebase session right now.' });
+    }
+  });
+
+  app.post('/api/v1/app/sync/hydrate', requireAuth, (req: AuthedRequest, res) => {
+    const session = req.session!;
+    const db = dbStore.getState();
+    const {
+      individuals,
+      readings,
+      diet_logs,
+      medicines,
+      health_skills,
+      whatsapp_contacts,
+      whatsapp_activities,
+    } = req.body ?? {};
+
+    if (Array.isArray(individuals)) {
+      for (const incomingInd of individuals) {
+        if (!incomingInd?.individual_id) continue;
+        const idx = db.individuals.findIndex((i) => i.individual_id === incomingInd.individual_id);
+        const normalized: IndividualProfile = {
+          ...incomingInd,
+          user_id: session.userId,
+        };
+        if (idx === -1) {
+          db.individuals.push(normalized);
+        } else if (db.individuals[idx].user_id === session.userId) {
+          db.individuals[idx] = { ...db.individuals[idx], ...normalized };
+        }
+        if (!db.devices.some((d) => d.individual_id === normalized.individual_id)) {
+          db.devices.push({
+            device_id: `dev-${normalized.individual_id.slice(0, 16)}`,
+            individual_id: normalized.individual_id,
+            model: 'eRejuvinate BioBand Pro',
+            serial_number: `ERJ-${normalized.individual_id.slice(-6).toUpperCase()}`,
+            firmware_version: '4.2.1',
+            battery_percent: 92,
+            paired_at: new Date().toISOString(),
+            last_sync_at: new Date().toISOString(),
+            status: 'connected',
+          });
+        }
+      }
+    }
+
+    const mergeById = <T extends Record<string, unknown>>(target: T[], incoming: unknown, idKey: keyof T) => {
+      if (!Array.isArray(incoming)) return;
+      for (const item of incoming as T[]) {
+        const indId = String(item?.individual_id || '');
+        if (!item?.[idKey] || !canAccessIndividual(session, indId)) continue;
+        const idx = target.findIndex((t) => t[idKey] === item[idKey]);
+        if (idx === -1) target.unshift(item);
+        else target[idx] = item;
+      }
+    };
+
+    mergeById(db.readings as unknown as Record<string, unknown>[], readings, 'reading_id');
+    mergeById(db.diet_logs as unknown as Record<string, unknown>[], diet_logs, 'diet_log_id');
+    mergeById(db.medicines as unknown as Record<string, unknown>[], medicines, 'medicine_id');
+    mergeById(db.user_health_skills as unknown as Record<string, unknown>[], health_skills, 'id');
+    mergeById(db.whatsapp_contacts as unknown as Record<string, unknown>[], whatsapp_contacts, 'wa_contact_id');
+    mergeById(db.whatsapp_activities as unknown as Record<string, unknown>[], whatsapp_activities, 'activity_id');
+
+    dbStore.save();
+    res.json({ hydrated: true });
+  });
+
   app.get('/api/v1/app/auth/me', requireAuth, (req: AuthedRequest, res) => {
     const db = dbStore.getState();
     const user = db.users.find((u) => u.user_id === req.session!.userId);

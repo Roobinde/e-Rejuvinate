@@ -288,7 +288,7 @@ export const WellnessLogScreen: React.FC<WellnessLogScreenProps> = ({
     if (!deleteSkillId) return;
     setSkillBusy(true);
     try {
-      await api.deleteUserHealthSkill(deleteSkillId);
+      await api.deleteUserHealthSkill(deleteSkillId, person?.individual_id);
       setDeleteSkillId(null);
       onToast('Health skill removed.', 'info');
       await loadSkills();

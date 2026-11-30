@@ -27,6 +27,18 @@ import type {
   WhatsAppContact,
 } from '../types/erejuvinate';
 import { getDriveAccessToken } from './googleAuth';
+import { auth } from './firebase';
+import {
+  persistDietLogToFirestore,
+  persistHealthSkillToFirestore,
+  persistMedicineToFirestore,
+  persistProfileToFirestore,
+  persistReadingToFirestore,
+  persistWhatsAppActivityToFirestore,
+  persistWhatsAppContactToFirestore,
+  removeHealthSkillFromFirestore,
+  removeWhatsAppContactFromFirestore,
+} from './firestoreStore';
 
 // Strictly in-memory session token (never persisted in localStorage/sessionStorage)
 let sessionToken: string | null = null;
@@ -77,6 +89,24 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ role }),
     }),
+  googleSession: (idToken: string) =>
+    request<{ token: string; user: UserAccount; primaryIndividualId: string }>('/api/v1/app/auth/google-session', {
+      method: 'POST',
+      body: JSON.stringify({ idToken }),
+    }),
+  hydrateFromFirestore: (payload: {
+    individuals?: IndividualProfile[];
+    readings?: BiometricReading[];
+    diet_logs?: DietLog[];
+    medicines?: MedicineItem[];
+    health_skills?: UserHealthSkill[];
+    whatsapp_contacts?: WhatsAppContact[];
+    whatsapp_activities?: WhatsAppActivity[];
+  }) =>
+    request<{ hydrated: boolean }>('/api/v1/app/sync/hydrate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   // Family, Profile & Consents
   getFamilyContext: () =>
@@ -88,11 +118,16 @@ export const api = {
       devices: WearableDevice[];
     }>('/api/v1/app/family'),
 
-  updateProfile: (payload: Partial<IndividualProfile> & { individual_id: string }) =>
-    request<{ profile: IndividualProfile }>('/api/v1/app/me/profile', {
+  updateProfile: async (payload: Partial<IndividualProfile> & { individual_id: string }) => {
+    const res = await request<{ profile: IndividualProfile }>('/api/v1/app/me/profile', {
       method: 'PUT',
       body: JSON.stringify(payload),
-    }),
+    });
+    if (auth.currentUser) {
+      await persistProfileToFirestore(auth.currentUser.uid, res.profile);
+    }
+    return res;
+  },
 
   addFamilyMember: (individual_id: string, family_name: string, relationship: string) =>
     request<{ link: FamilyLink }>('/api/v1/app/family/invitations', {
@@ -139,7 +174,7 @@ export const api = {
       recommendations: RecommendationItem[];
     }>(`/api/v1/app/people/${personId}/dashboard`),
 
-  logReading: (
+  logReading: async (
     deviceId: string,
     payload: {
       individual_id: string;
@@ -148,11 +183,16 @@ export const api = {
       value_secondary?: number;
       notes?: string;
     }
-  ) =>
-    request<{ reading: BiometricReading; currentRisk: string; riskEvent?: RiskEvent; alertsCreated: number }>(
+  ) => {
+    const res = await request<{ reading: BiometricReading; currentRisk: string; riskEvent?: RiskEvent; alertsCreated: number }>(
       `/api/v1/app/devices/${deviceId}/readings`,
       { method: 'POST', body: JSON.stringify(payload) }
-    ),
+    );
+    if (auth.currentUser) {
+      await persistReadingToFirestore(auth.currentUser.uid, res.reading);
+    }
+    return res;
+  },
 
   updateReading: (id: string, payload: { value_numeric: number; value_secondary?: number; notes?: string }) =>
     request<{ reading: BiometricReading }>(`/api/v1/app/readings/${id}`, {
@@ -181,11 +221,16 @@ export const api = {
 
   // Diet & Medicines
   getDietLogs: () => request<{ diet_logs: DietLog[] }>('/api/v1/app/me/diet-logs'),
-  createDietLog: (payload: Omit<DietLog, 'diet_log_id' | 'created_at'>) =>
-    request<{ diet_log: DietLog }>('/api/v1/app/me/diet-logs', {
+  createDietLog: async (payload: Omit<DietLog, 'diet_log_id' | 'created_at'>) => {
+    const res = await request<{ diet_log: DietLog }>('/api/v1/app/me/diet-logs', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    });
+    if (auth.currentUser) {
+      await persistDietLogToFirestore(auth.currentUser.uid, res.diet_log);
+    }
+    return res;
+  },
   updateDietLog: (id: string, payload: Partial<DietLog>) =>
     request<{ diet_log: DietLog }>(`/api/v1/app/me/diet-logs/${id}`, {
       method: 'PUT',
@@ -195,23 +240,38 @@ export const api = {
     request<{ deleted: boolean }>(`/api/v1/app/me/diet-logs/${id}`, { method: 'DELETE' }),
 
   getMedicines: () => request<{ medicines: MedicineItem[] }>('/api/v1/app/me/medicines'),
-  createMedicine: (payload: { individual_id: string; name: string; dose: string; schedule_time: string; frequency: string }) =>
-    request<{ medicine: MedicineItem }>('/api/v1/app/me/medicines', {
+  createMedicine: async (payload: { individual_id: string; name: string; dose: string; schedule_time: string; frequency: string }) => {
+    const res = await request<{ medicine: MedicineItem }>('/api/v1/app/me/medicines', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
-  updateMedicine: (id: string, payload: Partial<MedicineItem>) =>
-    request<{ medicine: MedicineItem }>(`/api/v1/app/me/medicines/${id}`, {
+    });
+    if (auth.currentUser) {
+      await persistMedicineToFirestore(auth.currentUser.uid, res.medicine.individual_id, res.medicine);
+    }
+    return res;
+  },
+  updateMedicine: async (id: string, payload: Partial<MedicineItem>) => {
+    const res = await request<{ medicine: MedicineItem }>(`/api/v1/app/me/medicines/${id}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
-    }),
+    });
+    if (auth.currentUser) {
+      await persistMedicineToFirestore(auth.currentUser.uid, res.medicine.individual_id, res.medicine);
+    }
+    return res;
+  },
   deleteMedicine: (id: string) =>
     request<{ deleted: boolean }>(`/api/v1/app/me/medicines/${id}`, { method: 'DELETE' }),
-  logMedicineAction: (id: string, status: MedicineItem['today_status']) =>
-    request<{ medicine: MedicineItem }>(`/api/v1/app/medicines/${id}/logs`, {
+  logMedicineAction: async (id: string, status: MedicineItem['today_status']) => {
+    const res = await request<{ medicine: MedicineItem }>(`/api/v1/app/medicines/${id}/logs`, {
       method: 'POST',
       body: JSON.stringify({ status }),
-    }),
+    });
+    if (auth.currentUser) {
+      await persistMedicineToFirestore(auth.currentUser.uid, res.medicine.individual_id, res.medicine);
+    }
+    return res;
+  },
 
   // Health Skills (M7 & M8)
   searchMasterSkills: (q: string) =>
@@ -220,18 +280,33 @@ export const api = {
     request<{ skills: UserHealthSkill[] }>(
       individualId ? `/api/user-health-skills?individual_id=${encodeURIComponent(individualId)}` : '/api/user-health-skills'
     ),
-  createUserHealthSkill: (payload: Omit<UserHealthSkill, 'id' | 'skill_id' | 'updated_at'>) =>
-    request<{ skill: UserHealthSkill }>('/api/user-health-skills', {
+  createUserHealthSkill: async (payload: Omit<UserHealthSkill, 'id' | 'skill_id' | 'updated_at'>) => {
+    const res = await request<{ skill: UserHealthSkill }>('/api/user-health-skills', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
-  updateUserHealthSkill: (id: string, payload: Omit<UserHealthSkill, 'id' | 'skill_id' | 'updated_at'>) =>
-    request<{ skill: UserHealthSkill }>(`/api/user-health-skills/${id}`, {
+    });
+    if (auth.currentUser) {
+      await persistHealthSkillToFirestore(auth.currentUser.uid, res.skill);
+    }
+    return res;
+  },
+  updateUserHealthSkill: async (id: string, payload: Omit<UserHealthSkill, 'id' | 'skill_id' | 'updated_at'>) => {
+    const res = await request<{ skill: UserHealthSkill }>(`/api/user-health-skills/${id}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
-    }),
-  deleteUserHealthSkill: (id: string) =>
-    request<{ deleted: boolean }>(`/api/user-health-skills/${id}`, { method: 'DELETE' }),
+    });
+    if (auth.currentUser) {
+      await persistHealthSkillToFirestore(auth.currentUser.uid, res.skill);
+    }
+    return res;
+  },
+  deleteUserHealthSkill: async (id: string, individualId?: string) => {
+    const res = await request<{ deleted: boolean }>(`/api/user-health-skills/${id}`, { method: 'DELETE' });
+    if (auth.currentUser && individualId) {
+      await removeHealthSkillFromFirestore(individualId, id);
+    }
+    return res;
+  },
 
   // Care & Appointments
   getCareDirectory: (params: { currency?: string; option?: string; specialty?: string; sort?: string }) => {
@@ -352,7 +427,7 @@ export const api = {
       medicines: MedicineItem[];
     }>(`/api/v1/app/whatsapp?individual_id=${encodeURIComponent(individualId)}`),
 
-  createWhatsAppContact: (payload: {
+  createWhatsAppContact: async (payload: {
     individual_id: string;
     category: WhatsAppContact['category'];
     name: string;
@@ -360,22 +435,40 @@ export const api = {
     whatsapp_phone: string;
     doctor_id?: string;
     auto_alerts?: boolean;
-  }) =>
-    request<{ contact: WhatsAppContact }>('/api/v1/app/whatsapp/contacts', {
+  }) => {
+    const res = await request<{ contact: WhatsAppContact }>('/api/v1/app/whatsapp/contacts', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    });
+    if (auth.currentUser) {
+      await persistWhatsAppContactToFirestore(auth.currentUser.uid, res.contact);
+    }
+    return res;
+  },
 
-  updateWhatsAppContact: (id: string, payload: Partial<Pick<WhatsAppContact, 'connected' | 'auto_alerts' | 'whatsapp_phone'>>) =>
-    request<{ contact: WhatsAppContact }>(`/api/v1/app/whatsapp/contacts/${id}`, {
+  updateWhatsAppContact: async (
+    id: string,
+    payload: Partial<Pick<WhatsAppContact, 'connected' | 'auto_alerts' | 'whatsapp_phone'>>
+  ) => {
+    const res = await request<{ contact: WhatsAppContact }>(`/api/v1/app/whatsapp/contacts/${id}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
-    }),
+    });
+    if (auth.currentUser) {
+      await persistWhatsAppContactToFirestore(auth.currentUser.uid, res.contact);
+    }
+    return res;
+  },
 
-  deleteWhatsAppContact: (id: string) =>
-    request<{ deleted: boolean }>(`/api/v1/app/whatsapp/contacts/${id}`, { method: 'DELETE' }),
+  deleteWhatsAppContact: async (id: string, individualId?: string) => {
+    const res = await request<{ deleted: boolean }>(`/api/v1/app/whatsapp/contacts/${id}`, { method: 'DELETE' });
+    if (auth.currentUser && individualId) {
+      await removeWhatsAppContactFromFirestore(individualId, id);
+    }
+    return res;
+  },
 
-  dispatchWhatsApp: (payload: {
+  dispatchWhatsApp: async (payload: {
     individual_id: string;
     contact_id: string;
     action_type: WhatsAppActivity['action_type'];
@@ -385,12 +478,17 @@ export const api = {
     book_visit_mode?: 'in_person' | 'online';
     book_urgency?: 'routine' | 'soon' | 'urgent';
     save_appointment?: boolean;
-  }) =>
-    request<{ activity: WhatsAppActivity; whatsapp_url: string; appointment?: Appointment }>(
+  }) => {
+    const res = await request<{ activity: WhatsAppActivity; whatsapp_url: string; appointment?: Appointment }>(
       '/api/v1/app/whatsapp/dispatch',
       {
         method: 'POST',
         body: JSON.stringify(payload),
       }
-    ),
+    );
+    if (auth.currentUser) {
+      await persistWhatsAppActivityToFirestore(auth.currentUser.uid, res.activity);
+    }
+    return res;
+  },
 };

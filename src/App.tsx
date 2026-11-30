@@ -35,8 +35,9 @@ import type {
   UserRole,
   WearableDevice,
 } from './types/erejuvinate';
-import { api, setSessionToken } from './lib/api';
-import { signOutGoogleDrive } from './lib/googleAuth';
+import { api, getSessionToken, setSessionToken } from './lib/api';
+import { isGoogleSignInActive, onFirebaseAuthChange, signOutGoogleDrive } from './lib/googleAuth';
+import { loadSubcollectionsFromFirestore, syncFirebaseUserAndIndividuals } from './lib/firestoreStore';
 import { LogoMark, ToastContainer, type ToastMessage } from './components/common/BrandAndFeedback';
 import { SplashIntro } from './components/screens/SplashIntro';
 import { HomeScreen } from './components/screens/HomeScreen';
@@ -145,11 +146,42 @@ export default function App() {
     return 'home';
   };
 
-  const handleSignedIn = async (user: UserAccount) => {
+  useEffect(() => {
+    let active = true;
+    const unsub = onFirebaseAuthChange(async (fbUser) => {
+      if (!active || !fbUser || getSessionToken() || isGoogleSignInActive()) return;
+      try {
+        const idToken = await fbUser.getIdToken();
+        const res = await api.googleSession(idToken);
+        if (!active) return;
+        setSessionToken(res.token);
+        const individuals = await syncFirebaseUserAndIndividuals(fbUser, res.user.name);
+        const primaryId = individuals[0]?.individual_id || res.primaryIndividualId;
+        const subs = await loadSubcollectionsFromFirestore(fbUser.uid, primaryId);
+        await api.hydrateFromFirestore({ individuals, ...subs });
+        if (!active) return;
+        setCurrentUser(res.user);
+        await loadFamilyAndDashboard(primaryId);
+      } catch {
+        // Silent restore fallback: user can still sign in manually
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [loadFamilyAndDashboard]);
+
+  const handleSignedIn = async (
+    user: UserAccount,
+    _driveConnected?: boolean,
+    _driveEmail?: string,
+    preferredPersonId?: string
+  ) => {
     setCurrentUser(user);
     setStage('app');
     setActiveTab(getStartingTabForUser(user));
-    await loadFamilyAndDashboard(user.role === 'family' ? 'ind-mum' : undefined);
+    await loadFamilyAndDashboard(preferredPersonId || (user.role === 'family' ? 'ind-mum' : undefined));
   };
 
   const handleSignOut = async () => {

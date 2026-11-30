@@ -286,7 +286,7 @@ export const WhatsAppChatScreen: React.FC<WhatsAppChatScreenProps> = ({
 
   const handleRemoveContact = async (contact: WhatsAppContact) => {
     try {
-      await api.deleteWhatsAppContact(contact.wa_contact_id);
+      await api.deleteWhatsAppContact(contact.wa_contact_id, person?.individual_id);
       onToast(`Removed ${contact.name} from WhatsApp Chat.`, 'info');
       await loadHub();
     } catch (err) {

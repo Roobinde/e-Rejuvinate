@@ -1,0 +1,640 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Public/workspace non-PII profile for an authenticated eRejuvinate user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Authentication user UID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "User display name."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["individual", "family", "doctor", "institution_admin", "platform_admin"],
+          "description": "Workspace role."
+        },
+        "locale": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16,
+          "description": "Preferred locale tag."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "role", "locale", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated PII document for user email, phone, and localization settings.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "countryCode": {
+          "type": "string",
+          "enum": ["SG", "US", "GB", "IN", "AU"]
+        },
+        "preferredCurrency": {
+          "type": "string",
+          "enum": ["SGD", "USD", "GBP", "INR", "AUD"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "countryCode", "preferredCurrency", "updatedAt"]
+    },
+    "Individual": {
+      "title": "Individual",
+      "description": "Monitored individual health profile owned by a Firebase Auth user.",
+      "type": "object",
+      "properties": {
+        "individualId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "relationLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "ageGroup": {
+          "type": "string",
+          "enum": ["5-12", "13-19", "20-30", "31-40", "41-50", "51-60", "60+"]
+        },
+        "bloodGroup": {
+          "type": "string",
+          "enum": ["A", "B", "AB", "O"]
+        },
+        "rhFactor": {
+          "type": "string",
+          "enum": ["+", "-"]
+        },
+        "countryCode": {
+          "type": "string",
+          "enum": ["SG", "US", "GB", "IN", "AU"]
+        },
+        "preferredCurrency": {
+          "type": "string",
+          "enum": ["SGD", "USD", "GBP", "INR", "AUD"]
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["en", "es", "zh", "hi"]
+        },
+        "unitsSystem": {
+          "type": "string",
+          "enum": ["metric", "imperial"]
+        },
+        "conditions": {
+          "type": "array",
+          "description": "Bounded list of up to 10 special health conditions."
+        },
+        "currentRisk": {
+          "type": "string",
+          "enum": ["HIGH", "MEDIUM", "LOW", "NO_RISK"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "individualId",
+        "ownerUid",
+        "fullName",
+        "relationLabel",
+        "ageGroup",
+        "bloodGroup",
+        "rhFactor",
+        "countryCode",
+        "preferredCurrency",
+        "preferredLanguage",
+        "unitsSystem",
+        "conditions",
+        "currentRisk",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BiometricReading": {
+      "title": "BiometricReading",
+      "description": "Wearable or manually logged biometric reading under an individual profile.",
+      "type": "object",
+      "properties": {
+        "readingId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "individualId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "metric": {
+          "type": "string",
+          "enum": ["heart_rate", "blood_pressure", "glucose", "sleep_hours", "spo2", "steps", "hrv"]
+        },
+        "valueNumeric": {
+          "type": "number"
+        },
+        "valueSecondary": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "recordedAt": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "readingId",
+        "individualId",
+        "ownerUid",
+        "deviceId",
+        "metric",
+        "valueNumeric",
+        "unit",
+        "recordedAt",
+        "createdAt"
+      ]
+    },
+    "DietLog": {
+      "title": "DietLog",
+      "description": "Daily sugar, salt, and water hydration log for an individual.",
+      "type": "object",
+      "properties": {
+        "dietLogId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "individualId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "logDate": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "sugarG": {
+          "type": "number"
+        },
+        "saltG": {
+          "type": "number"
+        },
+        "waterMl": {
+          "type": "number"
+        },
+        "mealNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["dietLogId", "individualId", "ownerUid", "logDate", "sugarG", "saltG", "waterMl", "createdAt"]
+    },
+    "MedicineItem": {
+      "title": "MedicineItem",
+      "description": "Scheduled medication item and today adherence status.",
+      "type": "object",
+      "properties": {
+        "medicineId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "individualId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "dose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "scheduleTime": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "frequency": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "todayStatus": {
+          "type": "string",
+          "enum": ["pending", "taken", "snoozed", "missed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "medicineId",
+        "individualId",
+        "ownerUid",
+        "name",
+        "dose",
+        "scheduleTime",
+        "frequency",
+        "todayStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserHealthSkill": {
+      "title": "UserHealthSkill",
+      "description": "Tracked health & rejuvenation mastery skill for an individual.",
+      "type": "object",
+      "properties": {
+        "skillId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "individualId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "skillName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "healthDomain": {
+          "type": "string",
+          "enum": [
+            "Nutrition",
+            "Mobility & Fitness",
+            "Mental Wellness",
+            "Sleep",
+            "Chronic Care Management",
+            "Metabolic Health"
+          ]
+        },
+        "masteryLevel": {
+          "type": "number"
+        },
+        "targetFrequency": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "careNotes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "skillId",
+        "individualId",
+        "ownerUid",
+        "skillName",
+        "healthDomain",
+        "masteryLevel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WhatsAppContact": {
+      "title": "WhatsAppContact",
+      "description": "WhatsApp care contact (Family, Doctor, or Medicine Shop).",
+      "type": "object",
+      "properties": {
+        "waContactId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "individualId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["family", "doctor", "medicine_shop"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "roleOrStore": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "whatsappPhone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 24
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "autoAlerts": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "waContactId",
+        "individualId",
+        "ownerUid",
+        "category",
+        "name",
+        "roleOrStore",
+        "whatsappPhone",
+        "connected",
+        "autoAlerts",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WhatsAppActivity": {
+      "title": "WhatsAppActivity",
+      "description": "Immutable log of WhatsApp Connect, Msg, Booker, or Medicine dispatch actions.",
+      "type": "object",
+      "properties": {
+        "activityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "individualId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "contactId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "contactName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "enum": ["family", "doctor", "medicine_shop"]
+        },
+        "actionType": {
+          "type": "string",
+          "enum": ["connect", "message", "booker", "medicine"]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "messageBody": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 1200
+        },
+        "status": {
+          "type": "string",
+          "enum": ["sent_to_whatsapp", "logged"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "activityId",
+        "individualId",
+        "ownerUid",
+        "contactId",
+        "contactName",
+        "category",
+        "actionType",
+        "summary",
+        "messageBody",
+        "status",
+        "createdAt"
+      ]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Server-managed platform admin marker document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Public/workspace profile document for each Firebase user."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Isolated PII document (email, phone, currency) restricted to owner or admin."
+    },
+    "/individuals/{individualId}": {
+      "schema": { "$ref": "#/entities/Individual" },
+      "description": "Health profile owned by an authenticated user."
+    },
+    "/individuals/{individualId}/readings/{readingId}": {
+      "schema": { "$ref": "#/entities/BiometricReading" },
+      "description": "Biometric readings subcollection protected by parent Master Gate."
+    },
+    "/individuals/{individualId}/dietLogs/{dietLogId}": {
+      "schema": { "$ref": "#/entities/DietLog" },
+      "description": "Diet and hydration logs subcollection protected by parent Master Gate."
+    },
+    "/individuals/{individualId}/medicines/{medicineId}": {
+      "schema": { "$ref": "#/entities/MedicineItem" },
+      "description": "Medication schedule subcollection protected by parent Master Gate."
+    },
+    "/individuals/{individualId}/healthSkills/{skillId}": {
+      "schema": { "$ref": "#/entities/UserHealthSkill" },
+      "description": "Health skills subcollection protected by parent Master Gate."
+    },
+    "/individuals/{individualId}/whatsappContacts/{contactId}": {
+      "schema": { "$ref": "#/entities/WhatsAppContact" },
+      "description": "WhatsApp care contacts subcollection protected by parent Master Gate."
+    },
+    "/individuals/{individualId}/whatsappActivities/{activityId}": {
+      "schema": { "$ref": "#/entities/WhatsAppActivity" },
+      "description": "WhatsApp dispatch audit log subcollection protected by parent Master Gate."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Protected platform admin registry."
+    }
+  }
+}

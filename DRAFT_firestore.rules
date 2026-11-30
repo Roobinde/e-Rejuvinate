@@ -1,0 +1,446 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Security Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'dayrana007@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Entity Validation Blueprints (synchronized with firebase-blueprint.json)
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'locale', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'locale', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role in ['individual', 'family', 'doctor', 'institution_admin', 'platform_admin'] &&
+        data.locale is string && data.locale.size() >= 2 && data.locale.size() <= 16 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'countryCode', 'preferredCurrency', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'countryCode', 'preferredCurrency', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        data.countryCode in ['SG', 'US', 'GB', 'IN', 'AU'] &&
+        data.preferredCurrency in ['SGD', 'USD', 'GBP', 'INR', 'AUD'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConditionsList(conds) {
+      return conds is list &&
+        conds.size() <= 10 &&
+        (conds.size() == 0 || (conds[0] is string && conds[0].size() <= 40)) &&
+        conds.hasOnly([
+          'kidney', 'liver', 'blood_pressure', 'sleep_disorder',
+          'diabetes_type_1', 'diabetes_type_2', 'diabetes_type_3',
+          'parkinsons', 'pregnancy', 'menstrual_cycle'
+        ]);
+    }
+
+    function isValidIndividual(data, individualId) {
+      return data.keys().hasAll([
+        'individualId', 'ownerUid', 'fullName', 'relationLabel', 'ageGroup',
+        'bloodGroup', 'rhFactor', 'countryCode', 'preferredCurrency',
+        'preferredLanguage', 'unitsSystem', 'conditions', 'currentRisk',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'individualId', 'ownerUid', 'fullName', 'relationLabel', 'ageGroup',
+        'bloodGroup', 'rhFactor', 'countryCode', 'preferredCurrency',
+        'preferredLanguage', 'unitsSystem', 'conditions', 'currentRisk',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.individualId) &&
+      data.individualId == individualId &&
+      isValidId(data.ownerUid) &&
+      data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80 &&
+      data.relationLabel is string && data.relationLabel.size() >= 1 && data.relationLabel.size() <= 40 &&
+      data.ageGroup in ['5-12', '13-19', '20-30', '31-40', '41-50', '51-60', '60+'] &&
+      data.bloodGroup in ['A', 'B', 'AB', 'O'] &&
+      data.rhFactor in ['+', '-'] &&
+      data.countryCode in ['SG', 'US', 'GB', 'IN', 'AU'] &&
+      data.preferredCurrency in ['SGD', 'USD', 'GBP', 'INR', 'AUD'] &&
+      data.preferredLanguage in ['en', 'es', 'zh', 'hi'] &&
+      data.unitsSystem in ['metric', 'imperial'] &&
+      isValidConditionsList(data.conditions) &&
+      data.currentRisk in ['HIGH', 'MEDIUM', 'LOW', 'NO_RISK'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isIndividualOwner(individualId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/individuals/$(individualId)) &&
+        get(/databases/$(database)/documents/individuals/$(individualId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isValidReading(data, individualId, readingId) {
+      return data.keys().hasAll([
+        'readingId', 'individualId', 'ownerUid', 'deviceId', 'metric',
+        'valueNumeric', 'unit', 'recordedAt', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'readingId', 'individualId', 'ownerUid', 'deviceId', 'metric',
+        'valueNumeric', 'valueSecondary', 'unit', 'notes', 'recordedAt', 'createdAt'
+      ]) &&
+      isValidId(data.readingId) && data.readingId == readingId &&
+      isValidId(data.individualId) && data.individualId == individualId &&
+      isValidId(data.ownerUid) &&
+      isValidId(data.deviceId) &&
+      data.metric in ['heart_rate', 'blood_pressure', 'glucose', 'sleep_hours', 'spo2', 'steps', 'hrv'] &&
+      (data.valueNumeric is int || data.valueNumeric is float) &&
+      data.valueNumeric >= 0 && data.valueNumeric <= 100000 &&
+      (!('valueSecondary' in data) || ((data.valueSecondary is int || data.valueSecondary is float) && data.valueSecondary >= 0 && data.valueSecondary <= 300)) &&
+      data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24 &&
+      (!('notes' in data) || (data.notes is string && data.notes.size() <= 240)) &&
+      data.recordedAt is string && data.recordedAt.size() >= 4 && data.recordedAt.size() <= 64 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidDietLog(data, individualId, dietLogId) {
+      return data.keys().hasAll([
+        'dietLogId', 'individualId', 'ownerUid', 'logDate', 'sugarG', 'saltG', 'waterMl', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'dietLogId', 'individualId', 'ownerUid', 'logDate', 'sugarG', 'saltG', 'waterMl', 'mealNote', 'createdAt'
+      ]) &&
+      isValidId(data.dietLogId) && data.dietLogId == dietLogId &&
+      isValidId(data.individualId) && data.individualId == individualId &&
+      isValidId(data.ownerUid) &&
+      data.logDate is string && data.logDate.size() >= 4 && data.logDate.size() <= 32 &&
+      (data.sugarG is int || data.sugarG is float) && data.sugarG >= 0 && data.sugarG <= 500 &&
+      (data.saltG is int || data.saltG is float) && data.saltG >= 0 && data.saltG <= 50 &&
+      (data.waterMl is int || data.waterMl is float) && data.waterMl >= 0 && data.waterMl <= 10000 &&
+      (!('mealNote' in data) || (data.mealNote is string && data.mealNote.size() <= 240)) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidMedicine(data, individualId, medicineId) {
+      return data.keys().hasAll([
+        'medicineId', 'individualId', 'ownerUid', 'name', 'dose',
+        'scheduleTime', 'frequency', 'todayStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'medicineId', 'individualId', 'ownerUid', 'name', 'dose',
+        'scheduleTime', 'frequency', 'todayStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.medicineId) && data.medicineId == medicineId &&
+      isValidId(data.individualId) && data.individualId == individualId &&
+      isValidId(data.ownerUid) &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+      data.dose is string && data.dose.size() >= 1 && data.dose.size() <= 40 &&
+      data.scheduleTime is string && data.scheduleTime.size() >= 1 && data.scheduleTime.size() <= 20 &&
+      data.frequency is string && data.frequency.size() >= 1 && data.frequency.size() <= 40 &&
+      data.todayStatus in ['pending', 'taken', 'snoozed', 'missed'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidHealthSkill(data, individualId, skillId) {
+      return data.keys().hasAll([
+        'skillId', 'individualId', 'ownerUid', 'skillName', 'healthDomain',
+        'masteryLevel', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'skillId', 'individualId', 'ownerUid', 'skillName', 'healthDomain',
+        'masteryLevel', 'targetFrequency', 'careNotes', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.skillId) && data.skillId == skillId &&
+      isValidId(data.individualId) && data.individualId == individualId &&
+      isValidId(data.ownerUid) &&
+      data.skillName is string && data.skillName.size() >= 2 && data.skillName.size() <= 60 &&
+      data.healthDomain in [
+        'Nutrition', 'Mobility & Fitness', 'Mental Wellness',
+        'Sleep', 'Chronic Care Management', 'Metabolic Health'
+      ] &&
+      data.masteryLevel is int && data.masteryLevel >= 1 && data.masteryLevel <= 5 &&
+      (!('targetFrequency' in data) || (data.targetFrequency is string && data.targetFrequency.size() <= 40)) &&
+      (!('careNotes' in data) || (data.careNotes is string && data.careNotes.size() <= 400)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidWhatsAppContact(data, individualId, contactId) {
+      return data.keys().hasAll([
+        'waContactId', 'individualId', 'ownerUid', 'category', 'name',
+        'roleOrStore', 'whatsappPhone', 'connected', 'autoAlerts', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'waContactId', 'individualId', 'ownerUid', 'category', 'name',
+        'roleOrStore', 'whatsappPhone', 'connected', 'autoAlerts', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.waContactId) && data.waContactId == contactId &&
+      isValidId(data.individualId) && data.individualId == individualId &&
+      isValidId(data.ownerUid) &&
+      data.category in ['family', 'doctor', 'medicine_shop'] &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+      data.roleOrStore is string && data.roleOrStore.size() >= 2 && data.roleOrStore.size() <= 80 &&
+      data.whatsappPhone is string && data.whatsappPhone.size() >= 7 && data.whatsappPhone.size() <= 24 &&
+      data.connected is bool &&
+      data.autoAlerts is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidWhatsAppActivity(data, individualId, activityId) {
+      return data.keys().hasAll([
+        'activityId', 'individualId', 'ownerUid', 'contactId', 'contactName',
+        'category', 'actionType', 'summary', 'messageBody', 'status', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'activityId', 'individualId', 'ownerUid', 'contactId', 'contactName',
+        'category', 'actionType', 'summary', 'messageBody', 'status', 'createdAt'
+      ]) &&
+      isValidId(data.activityId) && data.activityId == activityId &&
+      isValidId(data.individualId) && data.individualId == individualId &&
+      isValidId(data.ownerUid) &&
+      isValidId(data.contactId) &&
+      data.contactName is string && data.contactName.size() >= 1 && data.contactName.size() <= 80 &&
+      data.category in ['family', 'doctor', 'medicine_shop'] &&
+      data.actionType in ['connect', 'message', 'booker', 'medicine'] &&
+      data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 160 &&
+      data.messageBody is string && data.messageBody.size() >= 2 && data.messageBody.size() <= 1200 &&
+      data.status in ['sent_to_whatsapp', 'logged'] &&
+      data.createdAt is timestamp;
+    }
+
+    // 4. Connection Health Check Document
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // 5. Protected Admin Registry
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create, update, delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 6. Users Collection (Split Public / Private PII)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserPublic(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || incoming().role in ['individual', 'family']);
+      allow update: if isValidId(userId) &&
+        isValidUserPublic(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'locale', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'info' && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) &&
+          docId == 'info' &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidUserPrivate(incoming(), userId) &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) &&
+          docId == 'info' &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidUserPrivate(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'countryCode', 'preferredCurrency', 'updatedAt']);
+        allow delete: if isValidId(userId) && docId == 'info' && isAdmin();
+      }
+    }
+
+    // 7. Individuals & Master-Gated Health Subcollections
+    match /individuals/{individualId} {
+      allow get: if isValidId(individualId) && (
+        (isVerifiedUser() && existing().ownerUid == request.auth.uid) || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().ownerUid == request.auth.uid || request.auth.token.email == 'dayrana007@gmail.com'
+      );
+      allow create: if isValidId(individualId) &&
+        isVerifiedUser() &&
+        isValidIndividual(incoming(), individualId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(individualId) &&
+        isVerifiedUser() &&
+        isValidIndividual(incoming(), individualId) &&
+        incoming().individualId == existing().individualId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'relationLabel', 'ageGroup', 'bloodGroup', 'rhFactor',
+              'countryCode', 'preferredCurrency', 'preferredLanguage', 'unitsSystem',
+              'conditions', 'currentRisk', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(individualId) && (
+        (isVerifiedUser() && existing().ownerUid == request.auth.uid) || isAdmin()
+      );
+
+      match /readings/{readingId} {
+        allow get: if isValidId(individualId) && isValidId(readingId) && (isIndividualOwner(individualId) || isAdmin());
+        allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || request.auth.token.email == 'dayrana007@gmail.com');
+        allow create: if isValidId(individualId) &&
+          isValidId(readingId) &&
+          isVerifiedUser() &&
+          isValidReading(incoming(), individualId, readingId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (isIndividualOwner(individualId) || isAdmin());
+        allow delete: if isValidId(individualId) && isValidId(readingId) && (isIndividualOwner(individualId) || isAdmin());
+      }
+
+      match /dietLogs/{dietLogId} {
+        allow get: if isValidId(individualId) && isValidId(dietLogId) && (isIndividualOwner(individualId) || isAdmin());
+        allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || request.auth.token.email == 'dayrana007@gmail.com');
+        allow create: if isValidId(individualId) &&
+          isValidId(dietLogId) &&
+          isVerifiedUser() &&
+          isValidDietLog(incoming(), individualId, dietLogId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (isIndividualOwner(individualId) || isAdmin());
+        allow delete: if isValidId(individualId) && isValidId(dietLogId) && (isIndividualOwner(individualId) || isAdmin());
+      }
+
+      match /medicines/{medicineId} {
+        allow get: if isValidId(individualId) && isValidId(medicineId) && (isIndividualOwner(individualId) || isAdmin());
+        allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || request.auth.token.email == 'dayrana007@gmail.com');
+        allow create: if isValidId(individualId) &&
+          isValidId(medicineId) &&
+          isVerifiedUser() &&
+          isValidMedicine(incoming(), individualId, medicineId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isIndividualOwner(individualId) || isAdmin());
+        allow update: if isValidId(individualId) &&
+          isValidId(medicineId) &&
+          isVerifiedUser() &&
+          isValidMedicine(incoming(), individualId, medicineId) &&
+          incoming().medicineId == existing().medicineId &&
+          incoming().individualId == existing().individualId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isIndividualOwner(individualId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['todayStatus', 'scheduleTime', 'dose', 'frequency', 'updatedAt']);
+        allow delete: if isValidId(individualId) && isValidId(medicineId) && (isIndividualOwner(individualId) || isAdmin());
+      }
+
+      match /healthSkills/{skillId} {
+        allow get: if isValidId(individualId) && isValidId(skillId) && (isIndividualOwner(individualId) || isAdmin());
+        allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || request.auth.token.email == 'dayrana007@gmail.com');
+        allow create: if isValidId(individualId) &&
+          isValidId(skillId) &&
+          isVerifiedUser() &&
+          isValidHealthSkill(incoming(), individualId, skillId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isIndividualOwner(individualId) || isAdmin());
+        allow update: if isValidId(individualId) &&
+          isValidId(skillId) &&
+          isVerifiedUser() &&
+          isValidHealthSkill(incoming(), individualId, skillId) &&
+          incoming().skillId == existing().skillId &&
+          incoming().individualId == existing().individualId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isIndividualOwner(individualId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['skillName', 'healthDomain', 'masteryLevel', 'targetFrequency', 'careNotes', 'updatedAt']);
+        allow delete: if isValidId(individualId) && isValidId(skillId) && (isIndividualOwner(individualId) || isAdmin());
+      }
+
+      match /whatsappContacts/{contactId} {
+        allow get: if isValidId(individualId) && isValidId(contactId) && (isIndividualOwner(individualId) || isAdmin());
+        allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || request.auth.token.email == 'dayrana007@gmail.com');
+        allow create: if isValidId(individualId) &&
+          isValidId(contactId) &&
+          isVerifiedUser() &&
+          isValidWhatsAppContact(incoming(), individualId, contactId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isIndividualOwner(individualId) || isAdmin());
+        allow update: if isValidId(individualId) &&
+          isValidId(contactId) &&
+          isVerifiedUser() &&
+          isValidWhatsAppContact(incoming(), individualId, contactId) &&
+          incoming().waContactId == existing().waContactId &&
+          incoming().individualId == existing().individualId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isIndividualOwner(individualId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['connected', 'autoAlerts', 'whatsappPhone', 'updatedAt']);
+        allow delete: if isValidId(individualId) && isValidId(contactId) && (isIndividualOwner(individualId) || isAdmin());
+      }
+
+      match /whatsappActivities/{activityId} {
+        allow get: if isValidId(individualId) && isValidId(activityId) && (isIndividualOwner(individualId) || isAdmin());
+        allow list: if isVerifiedUser() && (existing().ownerUid == request.auth.uid || request.auth.token.email == 'dayrana007@gmail.com');
+        allow create: if isValidId(individualId) &&
+          isValidId(activityId) &&
+          isVerifiedUser() &&
+          isValidWhatsAppActivity(incoming(), individualId, activityId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (isIndividualOwner(individualId) || isAdmin());
+      }
+    }
+  }
+}
